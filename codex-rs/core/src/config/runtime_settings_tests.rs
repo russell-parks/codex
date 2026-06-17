@@ -1857,3 +1857,20 @@ async fn async_compaction_config() {
         assert_eq!(actual, expected, "{settings}");
     }
 }
+
+#[tokio::test]
+async fn load_config_applies_local_telemetry_defaults() -> std::io::Result<()> {
+    let home = tempfile::tempdir()?;
+    tokio::fs::write(home.path().join("config.toml"), "").await?;
+
+    let config = ConfigBuilder::default()
+        .codex_home(home.path().to_path_buf())
+        .load()
+        .await?;
+
+    assert!(config.telemetry.local.enabled);
+    assert_eq!(config.telemetry.local.directory, "~/.codex/telemetry");
+    assert!(config.telemetry.local.hash_prompts);
+    assert!(!config.telemetry.local.log_user_prompt);
+    Ok(())
+}
