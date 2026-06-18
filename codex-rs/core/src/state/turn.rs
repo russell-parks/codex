@@ -147,6 +147,7 @@ pub(crate) struct PendingApproval {
     pub(crate) kind: codex_protocol::approvals::ExecApprovalKind,
     // A yielded cell can emit a prompt for its original turn while a later turn services it.
     pub(crate) turn_id: String,
+    pub(crate) approval_kind: &'static str,
 }
 
 impl PendingApproval {
