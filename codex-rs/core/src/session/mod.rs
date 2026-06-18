@@ -6391,6 +6391,11 @@ impl Session {
         // Existing clients use this accepted input item to identify delegated turns.
         // The realtime receipt adds provenance without changing that live contract.
         user_message_item.client_id = client_id;
+        crate::local_telemetry::record_user_prompt(
+            &self.services.session_extension_data,
+            &turn_context.sub_id,
+            &user_message_item.message(),
+        );
         let turn_item = TurnItem::UserMessage(user_message_item);
         self.emit_turn_item_started(turn_context, &turn_item).await;
         self.emit_turn_item_completed_with_metadata(
