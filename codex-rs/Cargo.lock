@@ -3344,6 +3344,7 @@ dependencies = [
  "codex-feedback",
  "codex-git-utils",
  "codex-history",
+ "codex-local-telemetry",
  "codex-login",
  "codex-model-provider-info",
  "codex-otel",
@@ -4198,6 +4199,7 @@ name = "codex-local-telemetry-extension"
 version = "0.0.0"
 dependencies = [
  "chrono",
+ "codex-analytics",
  "codex-extension-api",
  "codex-local-telemetry",
  "codex-protocol",
