@@ -1085,7 +1085,10 @@ async fn dispatch_cli(
     {
         anyhow::bail!("Cloud does not support fork");
     }
-    reject_unsupported_worktree_for_subcommand(cli.interactive.shared.worktree, &cli.subcommand)?;
+    reject_unsupported_worktree_for_subcommand(
+        cli.interactive.shared.uses_worktree(),
+        &cli.subcommand,
+    )?;
     if !matches!(&cli.subcommand, Some(Subcommand::AppServer(_))) {
         cli.interactive.shared.override_usage =
             codex_utils_cli::OverrideUsage::capture(&cli.config_overrides)
@@ -2341,14 +2344,16 @@ fn reject_unsupported_worktree_for_subcommand(
     subcommand: &Option<Subcommand>,
 ) -> anyhow::Result<()> {
     let subcommand_worktree = match subcommand {
-        Some(Subcommand::Exec(command)) => command.shared.worktree,
-        Some(Subcommand::Resume(command)) => command.config_overrides.0.shared.worktree,
-        Some(Subcommand::Fork(command)) => command.config_overrides.0.shared.worktree,
+        Some(Subcommand::Exec(command)) => command.shared.uses_worktree(),
+        Some(Subcommand::Resume(command)) => command.config_overrides.0.shared.uses_worktree(),
+        Some(Subcommand::Fork(command)) => command.config_overrides.0.shared.uses_worktree(),
         Some(Subcommand::Archive(command)) | Some(Subcommand::Unarchive(command)) => {
-            command.config_overrides.shared.worktree
+            command.config_overrides.shared.uses_worktree()
         }
-        Some(Subcommand::Delete(command)) => command.session.config_overrides.shared.worktree,
-        Some(Subcommand::Queue(command)) => command.config_overrides.shared.worktree,
+        Some(Subcommand::Delete(command)) => {
+            command.session.config_overrides.shared.uses_worktree()
+        }
+        Some(Subcommand::Queue(command)) => command.config_overrides.shared.uses_worktree(),
         _ => false,
     };
 
