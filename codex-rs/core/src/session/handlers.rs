@@ -607,7 +607,6 @@ pub(super) async fn shutdown_session_runtime(sess: &Arc<Session>) {
     writes.wait().await;
 
     crate::hook_runtime::run_session_end_hooks(sess).await;
-    emit_thread_stop_lifecycle(sess).await;
 }
 
 async fn emit_thread_stop_lifecycle(sess: &Session, interrupted_active_turn: bool) {
