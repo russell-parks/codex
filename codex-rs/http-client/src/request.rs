@@ -45,6 +45,7 @@ impl EncodedJsonBody {
             json: None,
             trace_bytes: None,
             prepared: false,
+            private: false,
         })
     }
 
