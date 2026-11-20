@@ -300,6 +300,7 @@ async fn patch_local_telemetry_summary_sets_success_exit_code() {
         git: None,
         config_snapshot: None,
         prompt_metadata: Default::default(),
+        skill_provenance: Default::default(),
         raw_event_path: codex_home
             .path()
             .join("telemetry/events/session-success.jsonl")
@@ -381,6 +382,7 @@ async fn patch_local_telemetry_summary_preserves_interrupted_outcome() {
         git: None,
         config_snapshot: None,
         prompt_metadata: Default::default(),
+        skill_provenance: Default::default(),
         raw_event_path: codex_home
             .path()
             .join("telemetry/events/session-interrupted.jsonl")

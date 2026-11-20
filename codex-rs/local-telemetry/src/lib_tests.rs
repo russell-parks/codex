@@ -237,6 +237,7 @@ fn sample_summary(raw_event_path: String, ended_at: Option<String>) -> SessionSu
             ),
             prompt_text: None,
         },
+        skill_provenance: Default::default(),
         raw_event_path,
         rollout_path: Some("/workspace/rollout.json".to_string()),
         usage_totals: UsageTotals {

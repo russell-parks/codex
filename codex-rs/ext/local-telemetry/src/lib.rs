@@ -7,6 +7,7 @@ pub use extension::install;
 pub use extension::record_approval_requested;
 pub use extension::record_approval_resolved;
 pub use extension::record_rate_limits;
+pub use extension::record_skill_provenance;
 pub use extension::record_task_type;
 pub use extension::record_turn_profile;
 pub use extension::record_user_prompt;
