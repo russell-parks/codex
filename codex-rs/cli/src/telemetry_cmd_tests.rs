@@ -193,6 +193,7 @@ fn sample_summary(
             project_instruction_sources: Vec::new(),
         }),
         prompt_metadata: PromptMetadataSummary::default(),
+        skill_provenance: Default::default(),
         raw_event_path: "/workspace/events.jsonl".to_string(),
         rollout_path: None,
         usage_totals: UsageTotals {
