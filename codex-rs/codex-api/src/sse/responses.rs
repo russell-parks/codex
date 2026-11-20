@@ -622,7 +622,6 @@ async fn process_sse_with_treatment(
             result
         })
         .eventsource();
-    let mut response_error: Option<ApiError> = None;
     let mut last_server_model: Option<String> = None;
 
     loop {
