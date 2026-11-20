@@ -1,7 +1,7 @@
 use serde::Deserialize;
 use serde::Serialize;
 
-pub const TELEMETRY_SCHEMA_VERSION: u32 = 1;
+pub const TELEMETRY_SCHEMA_VERSION: u32 = 2;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct TelemetryEvent {
@@ -24,6 +24,7 @@ pub enum TelemetryEventType {
     TurnItemRecorded,
     TokenUsageCheckpoint,
     TurnProfileRecorded,
+    SkillProvenanceRecorded,
     RateLimitsRecorded,
     ToolCallStarted,
     ToolCallFinished,
