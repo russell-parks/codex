@@ -69,3 +69,17 @@ fn empty_catalog_records_zero_metrics_without_a_fragment() {
         ]
     );
 }
+
+#[test]
+fn plugin_details_extracts_the_plugin_and_version_from_a_cached_skill_path() {
+    assert_eq!(
+        plugin_details(
+            "/Users/example/.codex/plugins/cache/local-plugins/sdlc/0.11.2/skills/sdlc-implement/SKILL.md"
+        ),
+        Some(("sdlc".to_string(), "0.11.2".to_string()))
+    );
+    assert_eq!(
+        plugin_details("/Users/example/.codex/skills/custom/SKILL.md"),
+        None
+    );
+}

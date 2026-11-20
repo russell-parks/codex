@@ -326,6 +326,7 @@ fn sample_summary(
             project_instruction_sources: Vec::new(),
         }),
         prompt_metadata: PromptMetadataSummary::default(),
+        skill_provenance: Default::default(),
         raw_event_path: event_path(root, session_id).display().to_string(),
         rollout_path: None,
         usage_totals: UsageTotals::default(),
