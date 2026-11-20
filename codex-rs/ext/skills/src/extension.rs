@@ -27,6 +27,9 @@ use codex_extension_api::TurnInputContext;
 use codex_extension_api::TurnInputContributor;
 use codex_extension_api::WorldStateContributionInput;
 use codex_extension_api::WorldStateSectionContribution;
+use codex_local_telemetry::SkillProvenance;
+use codex_local_telemetry::sha256_hex;
+use codex_local_telemetry_extension::record_skill_provenance;
 use codex_mcp::McpResourceClient;
 use codex_otel::MetricsClient;
 use codex_protocol::openai_models::ModelInfo;
@@ -474,6 +477,22 @@ where
                                 }),
                         };
                         fragments.push(Box::new(fragment));
+                        let plugin_details = plugin_details(entry.main_prompt.as_str());
+                        record_skill_provenance(
+                            session_store,
+                            input.turn_id.as_str(),
+                            SkillProvenance {
+                                name: entry.name.clone(),
+                                plugin_id: entry.plugin_id.clone().or_else(|| {
+                                    plugin_details
+                                        .as_ref()
+                                        .map(|(plugin_id, _)| plugin_id.clone())
+                                }),
+                                plugin_version: plugin_details.map(|(_, version)| version),
+                                source_kind: entry.authority.kind.to_string(),
+                                content_sha256: sha256_hex(read_result.contents.as_str()),
+                            },
+                        );
                         if entry.authority.kind == SkillSourceKind::Host {
                             injected_host_skill_prompts.insert_path(entry.main_prompt.as_str());
                         } else if let Some(analytics) = analytics.as_ref()
@@ -524,6 +543,27 @@ where
             fragments
         })
     }
+}
+
+fn plugin_details(skill_path: &str) -> Option<(String, String)> {
+    let components = std::path::Path::new(skill_path)
+        .components()
+        .filter_map(|component| component.as_os_str().to_str())
+        .collect::<Vec<_>>();
+    let skills_index = components
+        .iter()
+        .rposition(|component| *component == "skills")?;
+    let version_index = skills_index.checked_sub(1)?;
+    let plugin_index = version_index.checked_sub(1)?;
+    components[..plugin_index]
+        .windows(2)
+        .any(|components| components == ["plugins", "cache"])
+        .then(|| {
+            (
+                components[plugin_index].to_string(),
+                components[version_index].to_string(),
+            )
+        })
 }
 
 impl<C> SkillsExtension<C> {
