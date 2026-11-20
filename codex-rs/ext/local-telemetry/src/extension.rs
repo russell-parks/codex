@@ -30,6 +30,7 @@ use codex_local_telemetry::RateLimitSummary;
 use codex_local_telemetry::RateLimitWindowSummary;
 use codex_local_telemetry::RuntimeSummary;
 use codex_local_telemetry::SessionSummary;
+use codex_local_telemetry::SkillProvenance;
 use codex_local_telemetry::TELEMETRY_SCHEMA_VERSION;
 use codex_local_telemetry::TelemetryEvent;
 use codex_local_telemetry::TelemetryEventType;
@@ -57,6 +58,7 @@ use recording::increment_tool_classification;
 pub use recording::record_approval_requested;
 pub use recording::record_approval_resolved;
 pub use recording::record_rate_limits;
+pub use recording::record_skill_provenance;
 pub use recording::record_task_type;
 pub use recording::record_turn_profile;
 pub use recording::record_user_prompt;
@@ -149,6 +151,7 @@ where
                     .as_ref()
                     .and_then(|value| value.config_snapshot.clone()),
                 prompt_metadata: Default::default(),
+                skill_provenance: Default::default(),
                 raw_event_path: writer_handle
                     .as_ref()
                     .map(|handle| handle.raw_event_path.clone())
