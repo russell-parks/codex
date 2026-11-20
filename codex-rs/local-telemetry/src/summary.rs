@@ -28,6 +28,8 @@ pub struct SessionSummary {
     pub git: Option<GitSummary>,
     pub config_snapshot: Option<ConfigSnapshotSummary>,
     pub prompt_metadata: PromptMetadataSummary,
+    #[serde(default)]
+    pub skill_provenance: SkillProvenanceSummary,
     pub raw_event_path: String,
     pub rollout_path: Option<String>,
     pub usage_totals: UsageTotals,
@@ -77,6 +79,22 @@ pub struct PromptMetadataSummary {
     pub prompt_token_estimate: Option<u64>,
     pub prompt_sha256: Option<String>,
     pub prompt_text: Option<String>,
+}
+
+/// Identifies the exact instruction content of a skill injected into a turn.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct SkillProvenance {
+    pub name: String,
+    pub plugin_id: Option<String>,
+    pub plugin_version: Option<String>,
+    pub source_kind: String,
+    pub content_sha256: String,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct SkillProvenanceSummary {
+    #[serde(default)]
+    pub used_skills: Vec<SkillProvenance>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]

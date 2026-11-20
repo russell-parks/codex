@@ -1,5 +1,7 @@
 use super::*;
 
+const MAX_SKILL_PROVENANCE_ENTRIES: usize = 256;
+
 pub fn record_approval_requested(
     thread_store: &ExtensionData,
     turn_id: &str,
@@ -97,6 +99,50 @@ pub fn record_user_prompt(session_store: &ExtensionData, turn_id: &str, prompt_t
         prompt_text: maybe_store_prompt(bootstrap.log_user_prompt, prompt_text),
     };
     prompt_capture_state.insert(turn_id.to_string(), metadata);
+}
+
+pub fn record_skill_provenance(
+    session_store: &ExtensionData,
+    turn_id: &str,
+    provenance: SkillProvenance,
+) {
+    let Some(run_state) = session_store.get::<LocalTelemetryRunState>() else {
+        return;
+    };
+    if !run_state.capture_turns {
+        return;
+    }
+
+    let run_state = run_state;
+    let turn_id = turn_id.to_string();
+    tokio::spawn(async move {
+        {
+            let mut summary = run_state.summary.lock().await;
+            if !summary.skill_provenance.used_skills.contains(&provenance)
+                && summary.skill_provenance.used_skills.len() < MAX_SKILL_PROVENANCE_ENTRIES
+            {
+                summary
+                    .skill_provenance
+                    .used_skills
+                    .push(provenance.clone());
+                summary
+                    .skill_provenance
+                    .used_skills
+                    .sort_by(|left, right| left.name.cmp(&right.name));
+            }
+        }
+
+        append_event(
+            run_state.as_ref(),
+            TelemetryEventType::SkillProvenanceRecorded,
+            Some(turn_id.as_str()),
+            json!({
+                "turn_id": turn_id,
+                "skill": provenance,
+            }),
+        )
+        .await;
+    });
 }
 
 pub fn record_turn_profile(session_store: &ExtensionData, turn_id: &str, profile: &TurnProfile) {
