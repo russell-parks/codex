@@ -25,6 +25,7 @@ use codex_local_telemetry::GitSummary;
 use codex_local_telemetry::LocalTelemetryWriter;
 use codex_local_telemetry::RuntimeSummary;
 use codex_local_telemetry::SessionSummary;
+use codex_local_telemetry::SkillProvenance;
 use codex_local_telemetry::TELEMETRY_SCHEMA_VERSION;
 use codex_local_telemetry::TelemetryEvent;
 use codex_local_telemetry::TelemetryEventType;
@@ -58,6 +59,7 @@ use crate::SessionStopUpdate;
 use crate::SessionTelemetryBootstrap;
 use crate::initialize_session_data;
 use crate::install;
+use crate::record_skill_provenance;
 use crate::record_user_prompt;
 use crate::state::LocalTelemetryRunState;
 use crate::state::PromptCaptureState;
@@ -408,6 +410,7 @@ async fn thread_lifecycle_writes_session_started_and_completed() {
             project_instruction_sources: vec!["/tmp/AGENTS.md".to_string()],
         }),
         prompt_metadata: Default::default(),
+        skill_provenance: Default::default(),
         raw_event_path: "/tmp/raw-events.jsonl".to_string(),
         rollout_path: Some("/tmp/final.rollout".to_string()),
         usage_totals: Default::default(),
@@ -603,6 +606,38 @@ async fn lifecycle_callbacks_update_summary_and_emit_events() {
     assert_eq!(summary.prompt_metadata.prompt_byte_length, 11);
     assert_eq!(summary.prompt_metadata.prompt_text, None);
     assert!(summary.prompt_metadata.prompt_sha256.is_some());
+}
+
+#[tokio::test]
+async fn skill_provenance_is_recorded_per_turn_and_deduplicated_in_the_summary() {
+    let harness = Harness::start().await;
+    let provenance = SkillProvenance {
+        name: "sdlc:sdlc-implement".to_string(),
+        plugin_id: Some("sdlc".to_string()),
+        plugin_version: Some("0.11.2".to_string()),
+        source_kind: "host".to_string(),
+        content_sha256: "a".repeat(64),
+    };
+
+    record_skill_provenance(&harness.session_store, "turn-1", provenance.clone());
+    record_skill_provenance(&harness.session_store, "turn-2", provenance.clone());
+    tokio::task::yield_now().await;
+    harness.stop().await;
+
+    let events = harness.writer.events().await;
+    let provenance_events = events
+        .iter()
+        .filter(|event| event.event_type == TelemetryEventType::SkillProvenanceRecorded)
+        .collect::<Vec<_>>();
+    assert_eq!(provenance_events.len(), 2);
+    assert_eq!(provenance_events[0].turn_id.as_deref(), Some("turn-1"));
+    assert_eq!(
+        provenance_events[0].payload["skill"]["name"],
+        "sdlc:sdlc-implement"
+    );
+
+    let summary = &harness.writer.summaries().await[0];
+    assert_eq!(summary.skill_provenance.used_skills, vec![provenance]);
 }
 
 #[tokio::test]
