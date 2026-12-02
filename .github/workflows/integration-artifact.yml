@@ -86,6 +86,8 @@ jobs:
         run: cargo fmt --all --check
       - name: Check CLI and runtime helper compilation
         run: cargo check --locked --bin codex --bin codex-app-server --bin codex-code-mode-host --bin codex-exec-server --bin codex-responses-api-proxy
+      - name: Test HTTP request privacy and routing
+        run: cargo test --locked -p codex-http-client -- --test-threads=1
       - name: Test external account replacement before a turn
         shell: bash
         run: |
@@ -93,7 +95,7 @@ jobs:
           cargo test --locked -p codex-app-server --test all turn_start_reloads_externally_replaced_chatgpt_auth 2>&1 | tee "$RUNNER_TEMP/auth-test.log"
           grep -Eq 'test result: ok\. [1-9][0-9]* passed' "$RUNNER_TEMP/auth-test.log"
       - name: Test named worktrees and local telemetry
-        run: cargo test --locked -p codex-worktree -p codex-http-client -p codex-local-telemetry -p codex-local-telemetry-extension
+        run: cargo test --locked -p codex-worktree -p codex-local-telemetry -p codex-local-telemetry-extension
       - name: Preserve verification logs
         if: always()
         uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
