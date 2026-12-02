@@ -17,7 +17,7 @@ Report the rebuilt integration commit and verification results. Build or publish
 - A pushed tag or an Actions artifact is not a completed release. Publish a GitHub Release at `fork-v<VERSION>` in `russell-parks/codex`, titled `<VERSION>` to match upstream.
 - Fetch the matching upstream release body and preserve it in full. Append clearly labeled fork features and fixes derived from the active branches actually included in this build. Exclude inactive features and distinguish temporary workarounds from new features.
 - Publish stable versions with `draft=false` and `prerelease=false`. Only the newest stable version should become latest; historical backfills must not replace a newer latest release.
-- Upload only binaries built from our fork. Report supported platforms explicitly; do not copy upstream binaries as if they contain our changes. Current published assets cover macOS arm64.
+- Upload only binaries built from our fork. Report supported platforms explicitly; do not copy upstream binaries as if they contain our changes. Require macOS arm64/Intel, Windows MSVC arm64/x86_64, and Linux musl arm64/x86_64 packages; state that these fork packages are unsigned.
 - Preserve existing release tags and asset names used by Homebrew. Never silently replace published binaries or checksums. For a correction, inspect the existing release and update its metadata or notes without recreating its assets.
 - Verify the published title, body, stable/latest status, asset downloads, and checksums. Report links to the actual Releases.
 
@@ -27,8 +27,16 @@ Maintain our recipes in `~/src/russell-parks/homebrew-tap` (`russell-parks/homeb
 
 ## Build and publication mechanisms
 
-All compilation, compiled tests, package assembly, and runtime smoke tests must run on GitHub-hosted Actions runners. Do not run Cargo, Bazel, or other compilation locally. Local work is limited to source maintenance, static inspection, release coordination, and downloading published metadata or packages when needed. Check the actual workflow at the selected release ref: integration artifacts alone do not publish a release, and the inherited upstream workflow expects `rust-v*` tags and upstream infrastructure. GitHub Actions previously rejected dispatches as disabled for this repository; verify its current state rather than assuming the problem persists or a tag triggers a build. Apply the release policy above regardless of the build mechanism.
+All compilation, compiled tests, package assembly, and runtime smoke tests must run on GitHub-hosted Actions runners. Do not run Cargo, Bazel, or other compilation locally. Local work is limited to source maintenance, static inspection, release coordination, and downloading published metadata and checksums when needed. Check the actual workflow at the selected release ref: integration artifacts alone do not publish a release, and the inherited upstream workflow expects `rust-v*` tags and upstream infrastructure. GitHub Actions previously rejected dispatches as disabled for this repository; verify its current state rather than assuming the problem persists or a tag triggers a build. Apply the release policy above regardless of the build mechanism.
 
+
+## Verified build and publication workflow
+
+- Build the exact `release/fork-<VERSION>` commit with `integration-artifact.yml`. Read the Rust channel from that source tree, install the matching compiler and target, and require source verification plus all six native package jobs before publication.
+- Publication tooling can be corrected without changing a verified historical build. Dispatch the workflow from its maintained `ci/integration-artifact` branch with `ref=release/fork-<VERSION>` and `publish_run_id=<SUCCESSFUL_BUILD_RUN_ID>`. Record the workflow revision separately from the exact fork build SHA. The workflow checks out that built source and publication tooling from the selected workflow revision.
+- Use the release ID returned by GitHub when creating a draft; a new draft may not yet appear in tag or release-list lookups. Resume only a draft with the same source SHA and matching uploaded asset hashes. Require its complete asset set and verify the published tag points to the exact built commit. Never replace a conflicting draft, tag, or published asset silently.
+- Standard macOS ARM64 runner queues can fail before a runner is acquired. Inspect job annotations, distinguish capacity failures from compilation failures, and retry or change the GitHub-hosted ARM64 image when needed. Native ARM64 smoke tests remain required. Do not use this machine as a fallback.
+- Homebrew Intel archive names need an explicit version inside their `on_intel` blocks because `x86_64` can be mistaken for the version. Keep `livecheck` and `keg_only` before platform blocks, and let GitHub's native install tests and Homebrew audits verify the generated recipes.
 
 ## Release backfills and platform coverage
 
