@@ -78,6 +78,8 @@ jobs:
           target: x86_64-unknown-linux-gnu
       - name: Check formatting
         run: cargo fmt --all --check
+      - name: Check CLI and runtime helper compilation
+        run: cargo check --locked --bin codex --bin codex-app-server --bin codex-code-mode-host --bin codex-exec-server --bin codex-responses-api-proxy
       - name: Test external account replacement before a turn
         shell: bash
         run: |
