@@ -1,7 +1,7 @@
 {
-  "version": "0.169.0",
-  "upstream_tag": "rust-v0.169.0",
-  "upstream_commit": "d32063f96c2dff1dc96af839b3952abb6acfeda4",
+  "version": "0.169.1",
+  "upstream_tag": "rust-v0.169.1",
+  "upstream_commit": "c376cf7396eff83ce4c6ac61b9553df142e7a0be",
   "stack_source": "e3dfa19ebdc8cde5fcb4cd13eb6ac8c0e7c984ce",
   "features": [
     {
