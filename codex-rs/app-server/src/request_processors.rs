@@ -1,3 +1,4 @@
+use crate::account_notifications::AccountNotification;
 use crate::auth_mode::auth_mode_to_api;
 use crate::bespoke_event_handling::apply_bespoke_event_handling;
 use crate::command_exec::CommandExecManager;
@@ -544,8 +545,7 @@ pub(super) struct AuthReloadContext<'a> {
     pub(super) auth_manager: &'a Arc<AuthManager>,
     pub(super) config_manager: &'a ConfigManager,
     pub(super) outgoing: &'a OutgoingMessageSender,
-    pub(super) chatgpt_base_url: &'a str,
-    pub(super) http_client_factory: codex_http_client::HttpClientFactory,
+    pub(super) config: &'a Config,
 }
 
 async fn reload_auth_from_storage_if_idle(
@@ -566,11 +566,9 @@ async fn handle_auth_reload(context: AuthReloadContext<'_>, reason: &str) {
     let auth_changes = context.auth_manager.auth_change_state_receiver();
     let owner_generation = auth_changes.borrow().owner_generation;
     info!("auth reloaded from storage before {reason}");
-    context.config_manager.replace_cloud_config_bundle_loader(
-        Arc::clone(context.auth_manager),
-        context.chatgpt_base_url.to_string(),
-        context.http_client_factory,
-    );
+    context
+        .config_manager
+        .update_managed_config_loader(Arc::clone(context.auth_manager), context.config);
     context
         .config_manager
         .sync_default_client_residency_requirement()
@@ -582,7 +580,7 @@ async fn handle_auth_reload(context: AuthReloadContext<'_>, reason: &str) {
             None,
             &auth_changes,
             owner_generation,
-            crate::account_notifications::AccountNotification::Updated(AccountUpdatedNotification {
+            AccountNotification::Updated(AccountUpdatedNotification {
                 auth_mode: auth
                     .as_ref()
                     .map(CodexAuth::api_auth_mode)
