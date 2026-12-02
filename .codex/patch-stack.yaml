@@ -24,9 +24,9 @@ features:
   - id: integration-artifact
     branch: ci/integration-artifact
     description: >
-      Builds downloadable macOS arm64 and Windows x64 Codex
-      package artifacts from integration/latest so local use does
-      not require a large Cargo build tree.
+      Builds and verifies fork packages on GitHub for macOS Intel
+      and arm64, Windows MSVC x64 and arm64, and Linux musl x64
+      and arm64, with immutable release publication.
     status: active
     order: 10
 
