@@ -934,6 +934,7 @@ async fn turn_item_capture_respects_privacy_defaults() {
 
     let mut assistant_item = TurnItem::AgentMessage(AgentMessageItem {
         moderation: None,
+        moderation: None,
         id: "assistant-1".to_string(),
         content: vec![AgentMessageContent::Text {
             text: "hidden assistant text".to_string(),
@@ -1038,6 +1039,7 @@ async fn turn_item_capture_stores_opted_in_assistant_text_and_file_change_payloa
 
     let contributor = &registry.turn_item_contributors()[0];
     let mut assistant_item = TurnItem::AgentMessage(AgentMessageItem {
+        moderation: None,
         moderation: None,
         id: "assistant-2".to_string(),
         content: vec![AgentMessageContent::Text {
