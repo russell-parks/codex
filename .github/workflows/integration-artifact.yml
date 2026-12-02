@@ -69,7 +69,7 @@ jobs:
       - name: Read source toolchain
         id: rust
         run: echo "channel=$(python3 -c 'import tomllib; print(tomllib.load(open("rust-toolchain.toml", "rb"))["toolchain"]["channel"])')" >> "$GITHUB_OUTPUT"
-      - uses: dtolnay/rust-toolchain@e081816240890017053eacbb1bdf337761dc5582
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc
         with:
           toolchain: ${{ steps.rust.outputs.channel }}
           components: rustfmt
@@ -152,10 +152,19 @@ jobs:
       - name: Enable Git long paths
         if: runner.os == 'Windows'
         run: git config --global core.longpaths true
-      - uses: dtolnay/rust-toolchain@e081816240890017053eacbb1bdf337761dc5582
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc
         with:
           toolchain: ${{ steps.rust.outputs.channel }}
           targets: ${{ matrix.target }}
+      - name: Verify source compiler and installed target
+        shell: bash
+        env:
+          SOURCE_TOOLCHAIN: ${{ steps.rust.outputs.channel }}
+        run: |
+          set -euo pipefail
+          rustup run "$SOURCE_TOOLCHAIN" rustc --version --verbose
+          rustup target list --toolchain "$SOURCE_TOOLCHAIN" --installed | grep --fixed-strings --line-regexp "$TARGET"
+          echo "RUSTUP_TOOLCHAIN=$SOURCE_TOOLCHAIN" >> "$GITHUB_ENV"
       - name: Install DotSlash
         if: runner.os != 'Windows' || runner.arch != 'ARM64'
         uses: meta/install-dotslash@1e4e7b3e07eaca387acb98f1d4720e0bee8dbb6a # v2
