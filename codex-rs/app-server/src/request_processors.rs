@@ -555,7 +555,13 @@ async fn reload_auth_from_storage_if_idle(
         return;
     }
 
-    if context.auth_manager.reload().await {
+    // Reload's boolean compares auth modes; a same-mode account switch still
+    // advances the credential revision and must update connected clients.
+    let auth_changes = context.auth_manager.auth_change_state_receiver();
+    let previous_generation = auth_changes.borrow().generation;
+    context.auth_manager.reload().await;
+    let auth_changed = auth_changes.borrow().generation != previous_generation;
+    if auth_changed {
         handle_auth_reload(context, reason).await;
     }
 }
