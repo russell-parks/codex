@@ -9,7 +9,7 @@ Report the rebuilt integration commit and verification results. Build or publish
 ## Historical release builds
 
 - Resolve the exact upstream `openai/codex` release tag `rust-v<VERSION>` and its peeled commit SHA. Build each `release/fork-<VERSION>` from that SHA and apply the active manifest features in order, resolving compatibility issues on the owning fork branches. Do not substitute current integration as the historical base.
-- Check that the upstream release contains the worktree foundation and the later model-callable TUI worktree tools needed by our extension. Report missing support before selecting historical versions. The currently selected historical releases are 0.162.1 and 0.163.0; 0.160.x and 0.161.x were excluded.
+- Check that the upstream release contains the worktree foundation and the later model-callable TUI worktree tools needed by our extension. Report missing support before selecting historical versions. Select missing published stable releases from the current upstream/fork comparison rather than reusing a previous maintenance run's release list.
 - Verify the affected crates and features, then build and smoke-test the actual packaged runtime. Include required helpers, resources, executable permissions, source/version metadata, and checksums.
 
 ## GitHub Releases
@@ -23,7 +23,7 @@ Report the rebuilt integration commit and verification results. Build or publish
 
 ## Homebrew
 
-Maintain our recipes in `~/src/russell-parks/homebrew-tap` (`russell-parks/homebrew-tap`). The `codex-fork` formula follows our latest stable build; `codex-fork@0.162` and `codex-fork@0.163` pin their minor series. Keep them keg-only because they share the `codex` command with the upstream cask. Pin real fork release asset URLs and SHA256 values, and verify packaging and formula behavior before publishing tap updates.
+Maintain our recipes in `~/src/russell-parks/homebrew-tap` (`russell-parks/homebrew-tap`). The `codex-fork` formula follows our latest stable build; `codex-fork@<major>.<minor>` recipes pin their minor series. Keep the three most recent series current and preserve older recipes. Keep them keg-only because they share the `codex` command with the upstream cask. Pin real fork release asset URLs and SHA256 values, and verify packaging and formula behavior before publishing tap updates.
 
 ## Build and publication mechanisms
 
