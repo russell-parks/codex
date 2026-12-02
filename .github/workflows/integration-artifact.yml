@@ -96,7 +96,7 @@ jobs:
 
   build:
     if: ${{ inputs.publish_run_id == '' }}
-    needs: source
+    needs: [source, verify]
     name: Build and smoke-test ${{ matrix.target }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 350
