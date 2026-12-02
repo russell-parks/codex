@@ -581,6 +581,7 @@ async fn handle_auth_reload(context: AuthReloadContext<'_>, reason: &str) {
             &auth_changes,
             owner_generation,
             AccountNotification::Updated(AccountUpdatedNotification {
+                reason: None,
                 auth_mode: auth
                     .as_ref()
                     .map(CodexAuth::api_auth_mode)
