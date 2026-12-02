@@ -16,6 +16,12 @@ on:
         required: false
         default: ""
 
+      verify_only:
+        description: Verify source and regressions without native package builds
+        required: false
+        type: boolean
+        default: false
+
 permissions:
   contents: read
 
@@ -97,7 +103,7 @@ jobs:
           if-no-files-found: ignore
 
   build:
-    if: ${{ inputs.publish_run_id == '' }}
+    if: ${{ inputs.publish_run_id == '' && inputs.verify_only != true }}
     needs: [source, verify]
     name: Build and smoke-test ${{ matrix.target }}
     runs-on: ${{ matrix.runner }}
