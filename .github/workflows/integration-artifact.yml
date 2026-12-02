@@ -4,191 +4,252 @@ on:
   push:
     branches:
       - integration/latest
+      - release/fork-*
   workflow_dispatch:
     inputs:
       ref:
-        description: "Branch, tag, or SHA to build"
+        description: Branch, tag, or SHA to build or publish
         required: false
         default: integration/latest
+      publish_run_id:
+        description: Successful build run to publish (empty means build only)
+        required: false
+        default: ""
 
 permissions:
   contents: read
 
 concurrency:
-  group: integration-artifact-${{ github.event_name == 'workflow_dispatch' && inputs.ref || github.ref }}
-  cancel-in-progress: true
+  group: fork-${{ github.event_name == 'workflow_dispatch' && inputs.ref || github.ref }}-${{ inputs.publish_run_id || 'build' }}
+  cancel-in-progress: false
 
 jobs:
+  source:
+    runs-on: ubuntu-24.04
+    outputs:
+      sha: ${{ steps.source.outputs.sha }}
+      version: ${{ steps.source.outputs.version }}
+      release: ${{ steps.source.outputs.release }}
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.ref || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify exact upstream base and release version
+        id: source
+        run: python3 .github/scripts/fork-release.py resolve
+
+  verify:
+    if: ${{ inputs.publish_run_id == '' }}
+    needs: source
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    defaults:
+      run:
+        working-directory: codex-rs
+    env:
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      CARGO_BUILD_JOBS: "3"
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          ref: ${{ needs.source.outputs.sha }}
+          persist-credentials: false
+      - uses: ./.github/actions/setup-ci
+      - name: Test release integrity guards
+        working-directory: .
+        run: python3 -m unittest discover -s .github/scripts -p test_fork_release.py
+      - name: Install native test dependencies
+        run: |
+          sudo apt-get update -y
+          sudo apt-get install -y --no-install-recommends build-essential pkg-config libssl-dev libasound2-dev libcap-dev clang lld cmake protobuf-compiler
+      - name: Read source toolchain
+        id: rust
+        run: echo "channel=$(python3 -c 'import tomllib; print(tomllib.load(open("rust-toolchain.toml", "rb"))["toolchain"]["channel"])')" >> "$GITHUB_OUTPUT"
+      - uses: dtolnay/rust-toolchain@e081816240890017053eacbb1bdf337761dc5582
+        with:
+          toolchain: ${{ steps.rust.outputs.channel }}
+          components: rustfmt
+      - uses: ./.github/actions/setup-rusty-v8
+        with:
+          target: x86_64-unknown-linux-gnu
+      - name: Check formatting
+        run: cargo fmt --all --check
+      - name: Test external account replacement before a turn
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo test --locked -p codex-app-server --test all turn_start_reloads_externally_replaced_chatgpt_auth 2>&1 | tee "$RUNNER_TEMP/auth-test.log"
+          grep -Eq 'test result: ok\. [1-9][0-9]* passed' "$RUNNER_TEMP/auth-test.log"
+      - name: Test named worktrees and local telemetry
+        run: cargo test --locked -p codex-worktree -p codex-local-telemetry -p codex-local-telemetry-extension
+      - name: Preserve verification logs
+        if: always()
+        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+        with:
+          name: fork-verification
+          path: ${{ runner.temp }}/auth-test.log
+          if-no-files-found: ignore
+
   build:
-    name: Build integration artifact - ${{ matrix.target }}
+    if: ${{ inputs.publish_run_id == '' }}
+    needs: source
+    name: Build and smoke-test ${{ matrix.target }}
     runs-on: ${{ matrix.runner }}
+    timeout-minutes: 350
     defaults:
       run:
         working-directory: codex-rs
     env:
       CODEX_REPO_ROOT: ${{ github.workspace }}
       TARGET: ${{ matrix.target }}
-      ARTIFACT_NAME: codex-integration-${{ matrix.target }}
-      BINARIES: ${{ matrix.binaries }}
-      CARGO_PROFILE_RELEASE_SPLIT_DEBUGINFO: ${{ matrix.split_debuginfo }}
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_RELEASE_DEBUG: "0"
+      CARGO_PROFILE_RELEASE_SPLIT_DEBUGINFO: "off"
+      CARGO_BUILD_JOBS: "2"
+      CARGO_NET_GIT_FETCH_WITH_CLI: "true"
+      BASE_BINARIES: codex codex-app-server codex-code-mode-host codex-exec-server codex-responses-api-proxy
     strategy:
       fail-fast: false
       matrix:
         include:
           - runner: macos-15
             target: aarch64-apple-darwin
-            binaries: "codex codex-code-mode-host codex-exec-server"
-            split_debuginfo: packed
+          - runner: macos-15-intel
+            target: x86_64-apple-darwin
           - runner: windows-2022
             target: x86_64-pc-windows-msvc
-            binaries: "codex codex-code-mode-host codex-exec-server codex-command-runner codex-windows-sandbox-setup"
-            split_debuginfo: off
+          - runner: windows-11-arm
+            target: aarch64-pc-windows-msvc
+          - runner: ubuntu-24.04
+            target: x86_64-unknown-linux-musl
+          - runner: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-musl
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
-          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.ref || github.sha }}
+          ref: ${{ needs.source.outputs.sha }}
           persist-credentials: false
-
-      - name: Configure CI build paths
+      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6.2.0
+        with:
+          python-version: "3.12"
+      - name: Configure isolated build paths and source toolchain
+        id: rust
         shell: bash
         run: |
           set -euo pipefail
-          ci_build_root="${RUNNER_TEMP//\\//}/codex-ci"
-          build_dirs=(
-            "$ci_build_root/cargo-target"
-            "$ci_build_root/tmp"
-          )
-          mkdir -p "${build_dirs[@]}"
+          build_root="${RUNNER_TEMP//\\//}/fork-build"
+          mkdir -p "$build_root/target" "$build_root/tmp"
           {
-            echo "CODEX_REPO_ROOT=$GITHUB_WORKSPACE"
-            echo "CI_BUILD_ROOT=$ci_build_root"
-            echo "CARGO_TARGET_DIR=$ci_build_root/cargo-target"
-            echo "TEMP=$ci_build_root/tmp"
-            echo "TMP=$ci_build_root/tmp"
-            echo "CARGO_NET_GIT_FETCH_WITH_CLI=true"
+            echo "CARGO_TARGET_DIR=$build_root/target"
+            echo "TEMP=$build_root/tmp"
+            echo "TMP=$build_root/tmp"
           } >> "$GITHUB_ENV"
-
+          echo "channel=$(python3 -c 'import tomllib; print(tomllib.load(open("rust-toolchain.toml", "rb"))["toolchain"]["channel"])')" >> "$GITHUB_OUTPUT"
       - name: Enable Git long paths
-        if: ${{ runner.os == 'Windows' }}
-        shell: pwsh
+        if: runner.os == 'Windows'
         run: git config --global core.longpaths true
-
-      - uses: dtolnay/rust-toolchain@e081816240890017053eacbb1bdf337761dc5582 # 1.95.0
+      - uses: dtolnay/rust-toolchain@e081816240890017053eacbb1bdf337761dc5582
         with:
-          targets: ${{ env.TARGET }}
-
-      - name: Configure rusty_v8 artifact overrides and verify checksums
-        uses: ./.github/actions/setup-rusty-v8
-        with:
-          target: ${{ env.TARGET }}
-
-      - name: Configure LLVM linker
-        if: ${{ runner.os == 'Windows' }}
-        uses: ./.github/actions/setup-msvc-env
-        with:
-          target: ${{ env.TARGET }}
-
-      - name: Build Codex runtime
+          toolchain: ${{ steps.rust.outputs.channel }}
+          targets: ${{ matrix.target }}
+      - name: Install DotSlash
+        if: runner.os != 'Windows' || runner.arch != 'ARM64'
+        uses: meta/install-dotslash@1e4e7b3e07eaca387acb98f1d4720e0bee8dbb6a # v2
+      - name: Install native Windows ARM64 DotSlash
+        if: runner.os == 'Windows' && runner.arch == 'ARM64'
         shell: bash
         run: |
           set -euo pipefail
-          if [[ "$TARGET" == "x86_64-pc-windows-msvc" ]]; then
+          destination="$RUNNER_TEMP/dotslash-arm64"
+          archive="$RUNNER_TEMP/dotslash-arm64.tar.gz"
+          mkdir -p "$destination"
+          curl --location --fail --retry 5 --retry-all-errors https://github.com/facebook/dotslash/releases/download/v0.5.9/dotslash-windows-arm64.v0.5.9.tar.gz --output "$archive"
+          echo "43d49d3472808738993ccf95a36dda8cc2869996d9a397bb02bde1e39b16146b  $archive" | sha256sum --check
+          tar xzf "$archive" -O --force-local > "$destination/dotslash.exe"
+          echo "$destination" >> "$GITHUB_PATH"
+      - name: Install Zig for musl C dependencies
+        if: runner.os == 'Linux'
+        uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
+        with:
+          version: 0.14.0
+          use-cache: false
+      - name: Configure musl build tools
+        if: runner.os == 'Linux'
+        shell: bash
+        env:
+          CODEX_MUSL_RELEASE_LINK_FLAGS: "1"
+        run: |
+          bash "$GITHUB_WORKSPACE/.github/scripts/install-musl-build-tools.sh"
+          echo "AWS_LC_SYS_NO_JITTER_ENTROPY=1" >> "$GITHUB_ENV"
+          echo "AWS_LC_SYS_NO_JITTER_ENTROPY_${TARGET//-/_}=1" >> "$GITHUB_ENV"
+      - uses: ./.github/actions/setup-rusty-v8
+        with:
+          target: ${{ matrix.target }}
+      - uses: ./.github/actions/setup-msvc-env
+        if: runner.os == 'Windows'
+        with:
+          target: ${{ matrix.target }}
+      - name: Build Linux sandbox helper and embed its digest
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo build --locked --release --target "$TARGET" --bin bwrap
+          bwrap="$CARGO_TARGET_DIR/$TARGET/release/bwrap"
+          strip --strip-debug --strip-unneeded "$bwrap"
+          echo "CODEX_BWRAP_SHA256=$(sha256sum "$bwrap" | cut -d ' ' -f 1)" >> "$GITHUB_ENV"
+      - name: Build fork runtime and platform helpers
+        shell: bash
+        run: |
+          set -euo pipefail
+          binaries="$BASE_BINARIES"
+          if [[ "$TARGET" == *windows* ]]; then
+            binaries+=" codex-command-runner codex-windows-sandbox-setup codex-windows-sandbox-service"
+          fi
+          if [[ "$TARGET" == x86_64-pc-windows-msvc ]]; then
             export LIBSQLITE3_FLAGS=SQLITE_DISABLE_INTRINSIC
           fi
-
-          build_args=()
-          for binary in $BINARIES; do
-            build_args+=(--bin "$binary")
-          done
-
-          cargo build \
-            --locked \
-            --release \
-            --target "$TARGET" \
-            "${build_args[@]}"
-
-      - name: Stage package archive
+          args=()
+          for binary in $binaries; do args+=(--bin "$binary"); done
+          STABLE_GIT_COMMIT=$(git rev-parse HEAD) cargo build --locked --release --target "$TARGET" "${args[@]}"
+      - name: Assemble and smoke-test native archived packages
+        working-directory: .
         shell: bash
-        run: |
-          set -euo pipefail
-          archive_dir="${GITHUB_WORKSPACE}/dist/${TARGET}"
-          mkdir -p "$archive_dir"
-          max_attempts=8
-          for attempt in $(seq 1 "$max_attempts"); do
-            if bash "${GITHUB_WORKSPACE}/.github/scripts/build-codex-package-archive.sh" \
-              --target "$TARGET" \
-              --bundle primary \
-              --entrypoint-dir "${CARGO_TARGET_DIR}/${TARGET}/release" \
-              --archive-dir "$archive_dir"; then
-              break
-            fi
-
-            if [[ "$attempt" -eq "$max_attempts" ]]; then
-              echo "Package staging failed after ${max_attempts} attempts" >&2
-              exit 1
-            fi
-
-            retry_delay=$((attempt * 15))
-            echo "Package staging attempt ${attempt} failed; retrying in ${retry_delay}s" >&2
-            sleep "$retry_delay"
-          done
-
-      - name: Resolve artifact metadata
-        id: artifact_metadata
-        shell: bash
-        run: |
-          set -euo pipefail
-          echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-          codex_bin="${CARGO_TARGET_DIR}/${TARGET}/release/codex"
-          if [[ "$TARGET" == *windows* ]]; then
-            codex_bin="${codex_bin}.exe"
-          fi
-          version="$("$codex_bin" --version)"
-          echo "version=${version}" >> "$GITHUB_OUTPUT"
-
-      - name: Write artifact metadata
-        shell: bash
-        run: |
-          set -euo pipefail
-          dist_dir="${GITHUB_WORKSPACE}/dist/${TARGET}"
-          if command -v python3 >/dev/null 2>&1; then
-            python_bin="python3"
-          else
-            python_bin="python"
-          fi
-          "$python_bin" - <<'PY'
-          import json
-          import os
-          from pathlib import Path
-
-          dist_dir = Path(os.environ["GITHUB_WORKSPACE"]) / "dist" / os.environ["TARGET"]
-          metadata = {
-              "artifact_name": os.environ["ARTIFACT_NAME"],
-              "archive": f"codex-package-{os.environ['TARGET']}.tar.gz",
-              "commit": os.environ["BUILD_COMMIT"],
-              "codex_version": os.environ["CODEX_VERSION"],
-              "repository": os.environ["GITHUB_REPOSITORY"],
-              "run_id": os.environ["GITHUB_RUN_ID"],
-              "run_attempt": os.environ["GITHUB_RUN_ATTEMPT"],
-              "source_ref": os.environ["BUILD_REF"],
-              "target": os.environ["TARGET"],
-              "workflow": os.environ["GITHUB_WORKFLOW"],
-          }
-          (dist_dir / "integration-artifact.json").write_text(
-              json.dumps(metadata, indent=2, sort_keys=True) + "\n"
-          )
-          PY
-        env:
-          BUILD_REF: ${{ github.event_name == 'workflow_dispatch' && inputs.ref || github.ref_name }}
-          BUILD_COMMIT: ${{ steps.artifact_metadata.outputs.commit }}
-          CODEX_VERSION: ${{ steps.artifact_metadata.outputs.version }}
-
-      - name: Upload integration artifact
-        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+        run: python3 .github/scripts/fork-release.py package --target "$TARGET"
+      - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
         with:
-          name: ${{ env.ARTIFACT_NAME }}
-          path: |
-            dist/${{ env.TARGET }}/codex-package-${{ env.TARGET }}.tar.gz
-            dist/${{ env.TARGET }}/codex-package-${{ env.TARGET }}.tar.zst
-            dist/${{ env.TARGET }}/integration-artifact.json
+          name: fork-${{ matrix.target }}
+          path: dist/${{ matrix.target }}/*
           if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
+
+  publish:
+    if: ${{ inputs.publish_run_id != '' && needs.source.outputs.release == 'true' }}
+    needs: source
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          ref: ${{ needs.source.outputs.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          run-id: ${{ inputs.publish_run_id }}
+          github-token: ${{ github.token }}
+          pattern: fork-*-*-*
+          merge-multiple: true
+          path: release-assets
+      - name: Verify immutable build and publish its complete release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILD_RUN_ID: ${{ inputs.publish_run_id }}
+        run: python3 .github/scripts/fork-release.py publish --run-id "$BUILD_RUN_ID"
