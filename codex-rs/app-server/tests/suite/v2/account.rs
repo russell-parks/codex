@@ -3703,6 +3703,7 @@ async fn turn_start_reloads_externally_replaced_chatgpt_auth() -> Result<()> {
     assert_eq!(
         updated,
         AccountUpdatedNotification {
+            reason: None,
             auth_mode: Some(AuthMode::Chatgpt),
             plan_type: Some(AccountPlanType::ProMax),
         }
