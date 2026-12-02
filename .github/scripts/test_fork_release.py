@@ -4,7 +4,9 @@ import importlib.util
 import json
 from pathlib import Path
 import tempfile
+from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
 spec = importlib.util.spec_from_file_location("fork_release", Path(__file__).with_name("fork-release.py"))
 release = importlib.util.module_from_spec(spec)
@@ -63,6 +65,27 @@ class ArtifactValidationTests(unittest.TestCase):
         release.write_json(path, manifest)
         with self.assertRaisesRegex(RuntimeError, "verification"):
             self.validate()
+
+
+class ReleaseLookupTests(unittest.TestCase):
+    def test_draft_without_tag_is_found_in_release_listing(self):
+        draft = {"id": 123, "tag_name": "fork-v0.167.1", "draft": True, "assets": []}
+        missing_tag = SimpleNamespace(returncode=1, stderr="gh: Not Found (HTTP 404)")
+        with patch.object(release.subprocess, "run", return_value=missing_tag):
+            with patch.object(release, "output", return_value=json.dumps([[draft]])):
+                self.assertEqual(release.find_release("owner/repo", draft["tag_name"]), draft)
+
+    def test_missing_tag_does_not_match_an_unrelated_draft(self):
+        missing_tag = SimpleNamespace(returncode=1, stderr="gh: Not Found (HTTP 404)")
+        with patch.object(release.subprocess, "run", return_value=missing_tag):
+            with patch.object(release, "output", return_value=json.dumps([[{"tag_name": "fork-v0.167.0"}]])):
+                self.assertIsNone(release.find_release("owner/repo", "fork-v0.167.1"))
+
+    def test_lookup_server_error_cannot_create_another_release(self):
+        unavailable = SimpleNamespace(returncode=1, stderr="gh: Server Error (HTTP 503)")
+        with patch.object(release.subprocess, "run", return_value=unavailable):
+            with self.assertRaisesRegex(RuntimeError, "safely determine"):
+                release.find_release("owner/repo", "fork-v0.167.1")
 
 
 if __name__ == "__main__":
