@@ -15,7 +15,7 @@ import tempfile
 import tomllib
 import zipfile
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(os.environ.get("FORK_SOURCE_ROOT", Path(__file__).resolve().parents[2])).resolve()
 TARGETS = (
     "aarch64-apple-darwin", "x86_64-apple-darwin",
     "x86_64-pc-windows-msvc", "aarch64-pc-windows-msvc",
@@ -174,6 +174,24 @@ def verify_published_assets(release, dist):
             raise RuntimeError("Published asset checksum verification failed: " + path.name)
 
 
+def list_releases(repo):
+    pages = json.loads(output("gh", "api", "--paginate", "--slurp", f"repos/{repo}/releases?per_page=100"))
+    return [release for page in pages for release in page]
+
+
+def find_release(repo, tag):
+    result = subprocess.run(["gh", "api", f"repos/{repo}/releases/tags/{tag}"], capture_output=True, text=True)
+    if result.returncode == 0:
+        return json.loads(result.stdout)
+    if "404" not in result.stderr:
+        raise RuntimeError("Could not safely determine whether the release already exists")
+    # Drafts without a created tag can be absent from the tag endpoint.
+    matches = [release for release in list_releases(repo) if release["tag_name"] == tag]
+    if len(matches) > 1:
+        raise RuntimeError("Multiple releases claim the selected fork tag")
+    return matches[0] if matches else None
+
+
 def publish(run_id):
     info = release_info()
     if "upstream_tag" not in info:
@@ -201,9 +219,9 @@ def publish(run_id):
     notes_path = ROOT / "fork-release-notes.md"
     notes_path.write_text(notes)
     tag = "fork-v" + info["version"]
-    existing = subprocess.run(["gh", "api", f"repos/{repo}/releases/tags/{tag}"], capture_output=True, text=True)
-    if existing.returncode == 0:
-        release = json.loads(existing.stdout)
+    existing = find_release(repo, tag)
+    if existing is not None:
+        release = existing
         if release["target_commitish"] != sha or release["prerelease"]:
             raise RuntimeError("Existing release has a different source or release type")
         if not release["draft"]:
@@ -214,12 +232,10 @@ def publish(run_id):
             path = dist / asset["name"]
             if Path(asset["name"]).name != asset["name"] or not path.is_file() or asset.get("digest") != "sha256:" + digest(path):
                 raise RuntimeError("Existing draft asset differs; refusing replacement")
-    elif "404" not in existing.stderr:
-        raise RuntimeError("Could not safely determine whether the release already exists")
-    all_releases = json.loads(output("gh", "api", f"repos/{repo}/releases?per_page=100"))
+    all_releases = list_releases(repo)
     ver = lambda v: tuple(map(int, v.split(".")))
     newer = any(re.fullmatch(r"fork-v0\.\d+\.\d+", r["tag_name"]) and not r["draft"] and not r["prerelease"] and ver(r["tag_name"][6:]) > ver(info["version"]) for r in all_releases)
-    if existing.returncode != 0:
+    if existing is None:
         tag_check = subprocess.run(["gh", "api", f"repos/{repo}/git/ref/tags/{tag}"], capture_output=True, text=True)
         if tag_check.returncode == 0:
             tag_object = json.loads(tag_check.stdout)["object"]
@@ -228,15 +244,18 @@ def publish(run_id):
         elif "404" not in tag_check.stderr:
             raise RuntimeError("Unable to verify the existing fork tag")
         run("gh", "release", "create", tag, "--repo", repo, "--target", sha, "--title", info["version"], "--notes-file", str(notes_path), "--draft")
-        release = {"assets": []}
+        release = find_release(repo, tag)
+        if release is None:
+            raise RuntimeError("New draft release could not be located")
+    release_id = release["id"]
     uploaded = {a["name"] for a in release["assets"]}
     missing = [str(p) for p in sorted(dist.iterdir()) if p.name not in uploaded]
     if missing:
         run("gh", "release", "upload", tag, "--repo", repo, *missing)
-    release = json.loads(output("gh", "api", f"repos/{repo}/releases/tags/{tag}"))
+    release = json.loads(output("gh", "api", f"repos/{repo}/releases/{release_id}"))
     verify_published_assets(release, dist)
     run("gh", "release", "edit", tag, "--repo", repo, "--draft=false", "--prerelease=false", "--latest=" + str(not newer).lower())
-    release = json.loads(output("gh", "api", f"repos/{repo}/releases/tags/{tag}"))
+    release = json.loads(output("gh", "api", f"repos/{repo}/releases/{release_id}"))
     if release["draft"] or release["prerelease"] or release["name"] != info["version"] or release["body"] != notes:
         raise RuntimeError("Published release metadata verification failed")
     print(release["html_url"])
