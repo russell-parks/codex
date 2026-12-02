@@ -81,6 +81,18 @@ class ReleaseLookupTests(unittest.TestCase):
             with patch.object(release, "output", return_value=json.dumps([[{"tag_name": "fork-v0.167.0"}]])):
                 self.assertIsNone(release.find_release("owner/repo", "fork-v0.167.1"))
 
+    def test_other_commit_tag_is_rejected_when_resuming_a_draft(self):
+        wrong_tag = SimpleNamespace(returncode=0, stdout=json.dumps({"object": {"type": "commit", "sha": "c" * 40}}))
+        with patch.object(release.subprocess, "run", return_value=wrong_tag):
+            with self.assertRaisesRegex(RuntimeError, "verified build"):
+                release.verify_tag("owner/repo", "fork-v0.167.1", "b" * 40)
+
+    def test_published_release_requires_its_tag(self):
+        missing_tag = SimpleNamespace(returncode=1, stderr="gh: Not Found (HTTP 404)")
+        with patch.object(release.subprocess, "run", return_value=missing_tag):
+            with self.assertRaisesRegex(RuntimeError, "verify the fork tag"):
+                release.verify_tag("owner/repo", "fork-v0.167.1", "b" * 40, required=True)
+
     def test_lookup_server_error_cannot_create_another_release(self):
         unavailable = SimpleNamespace(returncode=1, stderr="gh: Server Error (HTTP 503)")
         with patch.object(release.subprocess, "run", return_value=unavailable):
