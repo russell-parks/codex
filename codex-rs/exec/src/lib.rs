@@ -1400,6 +1400,7 @@ async fn run_exec_session(args: ExecRunArgs) -> anyhow::Result<()> {
             ephemeral: config.ephemeral,
             history_mode,
         },
+        Some(&config),
         event_processor,
         bound_output,
         interrupt_rx,
@@ -1418,6 +1419,7 @@ async fn finish_turn(
     mut client: AppServerClient,
     mut request_ids: RequestIdSequencer,
     turn: ExecTurn,
+    config: Option<&Config>,
     mut event_processor: Box<dyn EventProcessor>,
     bound_output: Option<codex_exec_server::BoundOutput>,
     mut interrupt_rx: mpsc::UnboundedReceiver<()>,
@@ -1542,13 +1544,15 @@ async fn finish_turn(
     if let Err(err) = client.shutdown().await {
         warn!("in-process app-server shutdown failed: {err}");
     }
-    patch_local_telemetry_summary(
-        &config,
-        primary_thread_id_for_requests.as_str(),
-        if error_seen { 1 } else { 0 },
-        if error_seen { "failed" } else { "completed" },
-    )
-    .await;
+    if let Some(config) = config {
+        patch_local_telemetry_summary(
+            config,
+            primary_thread_id_for_requests.as_str(),
+            if error_seen { 1 } else { 0 },
+            if error_seen { "failed" } else { "completed" },
+        )
+        .await;
+    }
     event_processor.print_final_output(bound_output)?;
     if error_seen {
         std::process::exit(1);
