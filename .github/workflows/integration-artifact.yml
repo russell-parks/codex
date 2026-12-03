@@ -16,6 +16,15 @@ on:
         required: false
         default: ""
 
+      macos_arm_runner:
+        description: GitHub-hosted ARM64 macOS image
+        required: false
+        type: choice
+        options:
+          - macos-26
+          - macos-15
+        default: macos-26
+
       verify_only:
         description: Verify source and regressions without native package builds
         required: false
@@ -126,7 +135,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - runner: macos-15
+          - runner: ${{ inputs.macos_arm_runner == 'macos-15' && 'macos-15' || 'macos-26' }}
             target: aarch64-apple-darwin
           - runner: macos-15-intel
             target: x86_64-apple-darwin
