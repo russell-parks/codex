@@ -257,7 +257,7 @@ jobs:
           retention-days: 30
 
   publish:
-    if: ${{ inputs.publish_run_id != '' && needs.source.outputs.release == 'true' }}
+    if: ${{ inputs.publish_run_id != '' }}
     needs: source
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -276,7 +276,9 @@ jobs:
           path: .fork-release-tools
           persist-credentials: false
       - name: Test release publication guards
-        run: python3 -m unittest discover -s .fork-release-tools/.github/scripts -p test_fork_release.py
+        run: |
+          python3 -m unittest discover -s .fork-release-tools/.github/scripts -p test_fork_release.py
+          python3 -m unittest discover -s .fork-release-tools/.github/scripts -p test_publish_integration.py
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
           run-id: ${{ inputs.publish_run_id }}
@@ -289,4 +291,26 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           BUILD_RUN_ID: ${{ inputs.publish_run_id }}
           FORK_SOURCE_ROOT: ${{ github.workspace }}
-        run: python3 .fork-release-tools/.github/scripts/fork-release.py publish --run-id "$BUILD_RUN_ID"
+          STABLE_SOURCE: ${{ needs.source.outputs.release }}
+        run: |
+          if [[ "$STABLE_SOURCE" == true ]]; then
+            python3 .fork-release-tools/.github/scripts/fork-release.py publish --run-id "$BUILD_RUN_ID"
+          else
+            python3 .fork-release-tools/.github/scripts/publish-integration.py "$BUILD_RUN_ID"
+          fi
+
+  request-integration-publication:
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/integration/latest' && needs.source.outputs.release == 'false' }}
+    needs: [source, verify, build]
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - name: Publish the successful integration snapshot separately
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          SOURCE_SHA: ${{ needs.source.outputs.sha }}
+          BUILD_RUN_ID: ${{ github.run_id }}
+        run: gh workflow run integration-artifact.yml --ref ci/integration-artifact -f ref="$SOURCE_SHA" -f publish_run_id="$BUILD_RUN_ID"

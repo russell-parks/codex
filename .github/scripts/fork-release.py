@@ -147,7 +147,7 @@ def validate_assets(dist, info, sha, run_id):
     recorded = {}
     for target in TARGETS:
         manifest = read_json(dist / f"fork-release-artifact-{target}.json")
-        if (manifest["commit"], manifest["upstream_commit"], manifest["version"], manifest["run_id"]) != (sha, info["upstream_commit"], info["version"], str(run_id)):
+        if (manifest["commit"], manifest.get("upstream_commit"), manifest["version"], manifest["run_id"]) != (sha, info.get("upstream_commit"), info["version"], str(run_id)):
             raise RuntimeError("Artifact provenance does not match the selected build")
         if len(manifest["smoke_tests"]) != 2 or {t.get("variant") for t in manifest["smoke_tests"]} != {"codex", "codex-app-server"} or any(t["status"] != "passed" for t in manifest["smoke_tests"]):
             raise RuntimeError("Native runtime verification is incomplete")
