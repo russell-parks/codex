@@ -27,7 +27,7 @@ Maintain our recipes in `~/src/russell-parks/homebrew-tap` (`russell-parks/homeb
 
 The separate `codex@latest` formula follows verified `integration/latest` snapshots. Publish each complete six-platform build as an immutable prerelease at `integration-<full fork SHA>`; never mark it as the latest stable release. The integration workflow requests publication after its source checks and six native package jobs pass. A historical build must continue using stable `fork-v<VERSION>` publication.
 
-After rebuilding integration, verify the successful build and its snapshot release, then dispatch `update-latest.yml` in `russell-parks/homebrew-tap` to promote it. That workflow also checks twice hourly. It verifies source and package provenance, tests the candidate on all four native Homebrew platforms, then advances only `Formula/codex@latest.rb` if the integration SHA and tap base are still current. A changed branch during testing requires another promotion run. Do not mix packages between builds or substitute a source build on this machine.
+After rebuilding integration, verify the successful build and its snapshot release, then dispatch `update-latest.yml` in `russell-parks/homebrew-tap` to promote it. That workflow also checks twice hourly. It verifies source and package provenance, tests the candidate on all four native Homebrew platforms, then advances only `Formula/codex-latest.rb` (installed through the `codex@latest` alias) if the integration SHA and tap base are still current. A changed branch during testing requires another promotion run. Do not mix packages between builds or substitute a source build on this machine.
 
 ## Build and publication mechanisms
 
