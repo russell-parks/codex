@@ -2,8 +2,10 @@
 
 import importlib.util
 import json
+import os
 from pathlib import Path
 import tempfile
+import tomllib
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
@@ -98,6 +100,65 @@ class ReleaseLookupTests(unittest.TestCase):
         with patch.object(release.subprocess, "run", return_value=unavailable):
             with self.assertRaisesRegex(RuntimeError, "safely determine"):
                 release.find_release("owner/repo", "fork-v0.167.1")
+
+
+class IntegrationVersionTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.sha = "a" * 40
+        self.version = "0.174.0+fork." + self.sha
+        self.addCleanup(patch.stopall)
+        patch.object(release, "ROOT", self.root).start()
+        patch.object(release, "output", return_value=self.sha).start()
+        patch.dict(os.environ, {"FORK_INTEGRATION_VERSION": self.version}).start()
+        cargo = self.root / "codex-rs"
+        cargo.mkdir()
+        (cargo / "Cargo.toml").write_text('[workspace]\nmembers = ["cli", "app-server"]\n[workspace.package]\nversion = "0.0.0"\n')
+        for folder, name in (("cli", "codex-cli"), ("app-server", "codex-app-server")):
+            (cargo / folder).mkdir()
+            (cargo / folder / "Cargo.toml").write_text(f'[package]\nname = "{name}"\nversion.workspace = true\n')
+        (cargo / "Cargo.lock").write_text('version = 4\n\n[[package]]\nname = "codex-cli"\nversion = "0.0.0"\ndependencies = ["codex-app-server 0.0.0"]\n\n[[package]]\nname = "codex-app-server"\nversion = "0.0.0"\n\n[[package]]\nname = "external"\nversion = "0.0.0"\nsource = "registry+https://github.com/rust-lang/crates.io-index"\nchecksum = "unchanged"\n')
+
+    def test_runtime_and_lock_stamp_keep_external_dependencies_unchanged(self):
+        lock = self.root / "codex-rs/Cargo.lock"
+        before = tomllib.loads(lock.read_text())["package"][-1]
+        release.stamp_version()
+        self.assertEqual(release.release_info()["version"], self.version)
+        packages = tomllib.loads(lock.read_text())["package"]
+        self.assertEqual(packages[-1], before)
+        self.assertEqual([p["version"] for p in packages[:2]], [self.version, self.version])
+        self.assertEqual(packages[0]["dependencies"], ["codex-app-server " + self.version])
+        once = lock.read_bytes()
+        release.stamp_version()
+        self.assertEqual(lock.read_bytes(), once)
+
+    def test_another_fork_commit_cannot_be_stamped(self):
+        with patch.dict(os.environ, {"FORK_INTEGRATION_VERSION": "0.174.0+fork." + "b" * 40}):
+            with self.assertRaisesRegex(RuntimeError, "exact fork commit"):
+                release.stamp_version()
+
+    def test_stable_release_version_is_not_overridden(self):
+        (self.root / ".codex").mkdir()
+        release.write_json(self.root / ".codex/fork-release.json", {"version": "0.174.0", "upstream_tag": "rust-v0.174.0"})
+        manifest = self.root / "codex-rs/Cargo.toml"
+        manifest.write_text(manifest.read_text().replace('version = "0.0.0"', 'version = "0.174.0"'))
+        self.assertEqual(release.release_info()["version"], "0.174.0")
+
+    def test_only_stable_upstream_ancestors_select_the_display_version(self):
+        remote = "b" * 40
+        older = "c" * 40
+        refs = f'{remote}\trefs/tags/rust-v0.175.0\n{older}\trefs/tags/rust-v0.174.0\n{remote}\trefs/tags/rust-v0.176.0-alpha.1\n'
+        with patch.object(release, "output", side_effect=[refs, remote, older]), patch.object(release, "run") as fetch:
+            with patch.object(release.subprocess, "run", side_effect=[SimpleNamespace(returncode=1), SimpleNamespace(returncode=0)]):
+                self.assertEqual(release.integration_version(self.sha), self.version)
+        self.assertEqual(fetch.call_count, 2)
+
+    def test_no_upstream_ancestor_fails_instead_of_reporting_zero(self):
+        with patch.object(release, "output", return_value=""):
+            with self.assertRaisesRegex(RuntimeError, "No stable upstream"):
+                release.integration_version(self.sha)
 
 
 if __name__ == "__main__":
