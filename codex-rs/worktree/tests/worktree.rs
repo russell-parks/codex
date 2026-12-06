@@ -211,6 +211,28 @@ fn named_worktrees_reuse_legacy_layout_without_moving_it() {
 }
 
 #[test]
+fn named_worktrees_preserve_checkout_when_source_subdirectory_is_missing() {
+    let fixture = RepositoryFixture::new();
+    let source = fixture.repository.join("untracked-directory");
+    fs::create_dir(&source).expect("create source-only directory");
+    assert!(
+        fixture
+            .manager()
+            .create_named(&source, "feat/missing-directory")
+            .is_err()
+    );
+    let checkout = fixture.repository.join(".worktrees/feat/missing-directory");
+    assert!(
+        checkout.is_dir(),
+        "keep named checkout recoverable after startup failure"
+    );
+    assert_eq!(
+        run_git(&checkout, &["branch", "--show-current"]),
+        "feat/missing-directory"
+    );
+}
+
+#[test]
 fn named_worktrees_reject_unsafe_conventional_branches() {
     let fixture = RepositoryFixture::new();
     for name in [
