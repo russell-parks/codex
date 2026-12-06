@@ -65,6 +65,7 @@ jobs:
         working-directory: codex-rs
     env:
       CARGO_INCREMENTAL: "0"
+      FORK_INTEGRATION_VERSION: ${{ needs.source.outputs.release == 'false' && needs.source.outputs.version || '' }}
       CARGO_PROFILE_DEV_DEBUG: "0"
       CARGO_PROFILE_TEST_DEBUG: "0"
       CARGO_BUILD_JOBS: "3"
@@ -79,6 +80,9 @@ jobs:
         run: |
           python3 -m unittest discover -s .github/scripts -p test_fork_release.py
           python3 -m unittest discover -s .github/scripts -p test_publish_integration.py
+      - name: Stamp verified integration version
+        working-directory: .
+        run: python3 .github/scripts/fork-release.py stamp-version
       - name: Install native test dependencies
         run: |
           sudo apt-get update -y
@@ -130,6 +134,7 @@ jobs:
         working-directory: codex-rs
     env:
       CODEX_REPO_ROOT: ${{ github.workspace }}
+      FORK_INTEGRATION_VERSION: ${{ needs.source.outputs.release == 'false' && needs.source.outputs.version || '' }}
       TARGET: ${{ matrix.target }}
       CARGO_INCREMENTAL: "0"
       CARGO_PROFILE_RELEASE_DEBUG: "0"
@@ -161,6 +166,9 @@ jobs:
       - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6.2.0
         with:
           python-version: "3.12"
+      - name: Stamp verified integration version
+        working-directory: .
+        run: python3 .github/scripts/fork-release.py stamp-version
       - name: Configure isolated build paths and source toolchain
         id: rust
         shell: bash
@@ -298,6 +306,7 @@ jobs:
           BUILD_RUN_ID: ${{ inputs.publish_run_id }}
           FORK_SOURCE_ROOT: ${{ github.workspace }}
           STABLE_SOURCE: ${{ needs.source.outputs.release }}
+          FORK_INTEGRATION_VERSION: ${{ needs.source.outputs.release == 'false' && needs.source.outputs.version || '' }}
         run: |
           if [[ "$STABLE_SOURCE" == true ]]; then
             python3 .fork-release-tools/.github/scripts/fork-release.py publish --run-id "$BUILD_RUN_ID"
