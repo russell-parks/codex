@@ -38,6 +38,17 @@ features:
     status: active
     order: 15
 
+  - id: repo-local-worktree-layout
+    branch: feat/repo-local-worktree-layout
+    description: >
+      Creates reusable named worktrees under the primary repository's
+      .worktrees directory, accepts conventional slash-containing branches,
+      and preserves legacy checkouts with safe listing and ownership.
+    status: active
+    order: 16
+    depends_on:
+      - codex-cli-worktree-mode
+
   - id: auth-reload-and-tui-recovery
     branch: feat/auth-reload-and-tui-recovery
     description: >
