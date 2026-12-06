@@ -250,9 +250,13 @@ impl WorktreeManager {
                 )?;
             }
         }
+        let cwd = root.join(relative_cwd);
+        if !is_safe_worktree_cwd(&root, &cwd) {
+            bail!("requested source directory is missing or unsafe in the named worktree");
+        }
         let head_sha = git_stdout(&root, ["rev-parse", "HEAD"])?;
         Ok(ManagedWorktree {
-            cwd: root.join(relative_cwd),
+            cwd,
             root,
             source_root,
             source_cwd,
