@@ -22,7 +22,7 @@ use std::path::Component;
 use std::path::Path;
 use std::path::PathBuf;
 
-const NAMED_WORKTREES_EXCLUDE: &str = ".codex/worktrees/";
+const NAMED_WORKTREES_EXCLUDES: [&str; 2] = ["/.worktrees/", ".codex/worktrees/"];
 
 pub use git::default_worktree_base;
 pub use settings::DEFAULT_WORKTREE_KEEP_COUNT;
@@ -174,24 +174,35 @@ impl WorktreeManager {
     /// Named worktrees live under the source repository and are intentionally
     /// excluded only from that repository's local Git status.
     pub fn create_named(&self, source_cwd: &Path, name: &str) -> Result<ManagedWorktree> {
-        if name.is_empty()
-            || matches!(name, "." | "..")
-            || name.starts_with('-')
-            || name.starts_with('.')
-            || name.ends_with('.')
-            || name.ends_with(".lock")
-            || name.contains("..")
-            || !name
-                .bytes()
-                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'))
-        {
+        if !is_safe_named_branch(name) {
             bail!("worktree name must be a safe local Git branch name");
         }
         let source_cwd = dunce::canonicalize(source_cwd)?;
         let source_root = repository_root(&source_cwd)?;
         let relative_cwd = source_cwd.strip_prefix(&source_root)?.to_path_buf();
+        let primary_root = primary_repository_root(&source_root)?;
+        let legacy_root = primary_root.join(".codex").join("worktrees").join(name);
+        let root = if legacy_root.exists() {
+            legacy_root
+        } else {
+            primary_root.join(".worktrees").join(name)
+        };
+        for ancestor in root
+            .ancestors()
+            .take_while(|path| path.starts_with(&primary_root))
+        {
+            match fs::symlink_metadata(ancestor) {
+                Ok(metadata)
+                    if !metadata.file_type().is_dir() || metadata.file_type().is_symlink() =>
+                {
+                    bail!("named worktree path must contain only real directories");
+                }
+                Ok(_) => {}
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Err(error) => return Err(error).context("cannot inspect named worktree path"),
+            }
+        }
         ensure_named_worktrees_excluded(&source_root)?;
-        let root = source_root.join(".codex").join("worktrees").join(name);
         if root.exists() {
             let existing_root = dunce::canonicalize(&root)?;
             if existing_root != root {
@@ -257,6 +268,7 @@ impl WorktreeManager {
         let relative_cwd = source_cwd
             .strip_prefix(&source_root)
             .context("working directory is outside the repository root")?;
+        let primary_root = primary_repository_root(&source_root)?;
         let managed_root =
             dunce::canonicalize(&self.settings.root).unwrap_or_else(|_| self.settings.root.clone());
         let source_common_dir = resolve_git_path(&source_root, "--git-common-dir")?;
@@ -305,7 +317,14 @@ impl WorktreeManager {
             let canonical_root = dunce::canonicalize(&root).unwrap_or_else(|_| root.clone());
             let linked_git_file = fs::symlink_metadata(canonical_root.join(".git"))
                 .is_ok_and(|metadata| metadata.file_type().is_file());
-            if !has_managed_layout(&managed_root, &canonical_root) || !linked_git_file {
+            let named_branch = named_checkout_branch(&primary_root, &canonical_root);
+            let branch_name = branch.and_then(|name| std::str::from_utf8(name).ok());
+            let is_named = named_branch
+                .as_deref()
+                .is_some_and(|name| Some(name) == branch_name);
+            if (!has_managed_layout(&managed_root, &canonical_root) && !is_named)
+                || !linked_git_file
+            {
                 continue;
             }
             if linked_worktree_common_dir(&canonical_root).ok().as_ref() != Some(&source_common_dir)
@@ -414,21 +433,78 @@ impl WorktreeManager {
     }
 
     fn managed_checkout(&self, checkout: &Path) -> Result<PathBuf> {
-        let managed_root = dunce::canonicalize(&self.settings.root).with_context(|| {
-            format!(
-                "cannot resolve managed worktree root {}",
-                self.settings.root.display()
-            )
-        })?;
+        let managed_root =
+            dunce::canonicalize(&self.settings.root).unwrap_or_else(|_| self.settings.root.clone());
         let checkout = dunce::canonicalize(checkout)
             .with_context(|| format!("cannot resolve worktree {}", checkout.display()))?;
-        if !has_managed_layout(&managed_root, &checkout) {
+        let primary_root = primary_repository_root(&checkout)?;
+        let named_branch = named_checkout_branch(&primary_root, &checkout);
+        let is_named = match named_branch {
+            Some(name) => {
+                git_stdout(&checkout, ["symbolic-ref", "--quiet", "--short", "HEAD"])? == name
+            }
+            None => false,
+        };
+        if !has_managed_layout(&managed_root, &checkout) && !is_named {
             bail!("{} is not a managed worktree", checkout.display());
         }
 
         linked_worktree_common_dir(&checkout)?;
         Ok(checkout)
     }
+}
+
+fn is_safe_named_branch(name: &str) -> bool {
+    !name.is_empty()
+        && !name.contains("..")
+        && name.split('/').all(|part| {
+            !part.is_empty()
+                && !part.starts_with('-')
+                && !part.starts_with('.')
+                && !part.ends_with('.')
+                && !part.ends_with(".lock")
+                && part
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'))
+        })
+}
+
+fn primary_repository_root(source: &Path) -> Result<PathBuf> {
+    let output = git_output(
+        source,
+        GitOperation::Metadata,
+        ["worktree", "list", "--porcelain", "-z"],
+    )?;
+    let path = output
+        .stdout
+        .split(|byte| *byte == b'\0')
+        .find_map(|field| field.strip_prefix(b"worktree "))
+        .context("repository has no primary worktree")?;
+    dunce::canonicalize(git_path_from_bytes(path)?)
+        .context("cannot resolve primary repository root")
+}
+
+fn named_checkout_branch(primary: &Path, checkout: &Path) -> Option<String> {
+    for root in [
+        primary.join(".worktrees"),
+        primary.join(".codex").join("worktrees"),
+    ] {
+        let Ok(relative) = checkout.strip_prefix(root) else {
+            continue;
+        };
+        let components: Option<Vec<_>> = relative
+            .components()
+            .map(|component| match component {
+                Component::Normal(name) => name.to_str(),
+                _ => None,
+            })
+            .collect();
+        let name = components?.join("/");
+        if is_safe_named_branch(&name) {
+            return Some(name);
+        }
+    }
+    None
 }
 
 fn ensure_named_worktrees_excluded(source_root: &Path) -> Result<()> {
@@ -446,13 +522,13 @@ fn ensure_named_worktrees_excluded(source_root: &Path) -> Result<()> {
             });
         }
     };
-    if existing
-        .lines()
-        .any(|line| line.trim() == NAMED_WORKTREES_EXCLUDE)
-    {
+    let missing: Vec<_> = NAMED_WORKTREES_EXCLUDES
+        .into_iter()
+        .filter(|pattern| !existing.lines().any(|line| line.trim() == *pattern))
+        .collect();
+    if missing.is_empty() {
         return Ok(());
     }
-
     let mut exclude = fs::OpenOptions::new()
         .create(true)
         .append(true)
@@ -461,7 +537,9 @@ fn ensure_named_worktrees_excluded(source_root: &Path) -> Result<()> {
     if !existing.is_empty() && !existing.ends_with('\n') {
         writeln!(exclude)?;
     }
-    writeln!(exclude, "{NAMED_WORKTREES_EXCLUDE}")?;
+    for pattern in missing {
+        writeln!(exclude, "{pattern}")?;
+    }
     Ok(())
 }
 
