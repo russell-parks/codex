@@ -94,18 +94,13 @@ fn named_worktree_reuses_its_branch_and_rejects_unsafe_names() {
         checkout.root,
         fixture
             .repository
-            .join(".codex")
-            .join("worktrees")
+            .join(".worktrees")
             .join("feature-worktree")
     );
     assert_eq!(
         run_git(
             &fixture.repository,
-            &[
-                "check-ignore",
-                "--quiet",
-                ".codex/worktrees/feature-worktree"
-            ],
+            &["check-ignore", "--quiet", ".worktrees/feature-worktree"],
         ),
         ""
     );
@@ -117,7 +112,7 @@ fn named_worktree_reuses_its_branch_and_rejects_unsafe_names() {
     assert!(manager.create_named(&fixture.repository, "..").is_err());
     assert!(
         manager
-            .create_named(&fixture.repository, "bad/name")
+            .create_named(&fixture.repository, "bad//name")
             .is_err()
     );
     assert!(
@@ -130,6 +125,148 @@ fn named_worktree_reuses_its_branch_and_rejects_unsafe_names() {
             .create_named(&fixture.repository, "trailing.")
             .is_err()
     );
+}
+
+#[test]
+fn conventional_named_worktrees_use_the_primary_repo_root_and_are_managed() {
+    let fixture = RepositoryFixture::new();
+    let manager = fixture.manager();
+    let first = manager
+        .create_named(
+            &fixture.repository.join("nested/component"),
+            "feat/source-durability",
+        )
+        .expect("create conventional named checkout");
+    assert_eq!(
+        first.root,
+        fixture.repository.join(".worktrees/feat/source-durability")
+    );
+    assert_eq!(first.cwd, first.root.join("nested/component"));
+    assert_eq!(first.branch.as_deref(), Some("feat/source-durability"));
+    assert_eq!(run_git(&fixture.repository, &["status", "--porcelain"]), "");
+    assert!(
+        manager
+            .list(&fixture.repository)
+            .expect("list checkouts")
+            .iter()
+            .any(|item| item.root == first.root)
+    );
+    manager
+        .bind_thread(&first.root, "thread-one")
+        .expect("bind named checkout");
+    assert_eq!(
+        manager.owner(&first.root).expect("read owner").as_deref(),
+        Some("thread-one")
+    );
+
+    let second = manager
+        .create_named(&first.cwd, "fix/follow-up")
+        .expect("create from linked checkout");
+    assert_eq!(
+        second.root,
+        fixture.repository.join(".worktrees/fix/follow-up")
+    );
+    assert_eq!(second.cwd, second.root.join("nested/component"));
+    assert!(
+        manager
+            .list(&first.cwd)
+            .expect("list from linked checkout")
+            .iter()
+            .any(|item| item.root == second.root)
+    );
+    manager
+        .remove(&fixture.repository, &second.root)
+        .expect("remove clean named checkout");
+    assert!(!second.root.exists());
+}
+
+#[test]
+fn named_worktrees_reuse_legacy_layout_without_moving_it() {
+    let fixture = RepositoryFixture::new();
+    let legacy = fixture.repository.join(".codex/worktrees/legacy-task");
+    fs::create_dir_all(legacy.parent().expect("legacy parent")).expect("create legacy parent");
+    run_git(
+        &fixture.repository,
+        &[
+            "worktree",
+            "add",
+            "-b",
+            "legacy-task",
+            legacy.to_str().expect("UTF-8 path"),
+        ],
+    );
+    let manager = fixture.manager();
+    let reused = manager
+        .create_named(&fixture.repository, "legacy-task")
+        .expect("reuse legacy checkout");
+    assert_eq!(reused.root, legacy);
+    assert!(!fixture.repository.join(".worktrees/legacy-task").exists());
+    assert!(
+        manager
+            .list(&fixture.repository)
+            .expect("list legacy checkout")
+            .iter()
+            .any(|item| item.root == legacy)
+    );
+}
+
+#[test]
+fn named_worktrees_reject_unsafe_conventional_branches() {
+    let fixture = RepositoryFixture::new();
+    for name in [
+        "feat//bad",
+        "feat/../bad",
+        "feat/.hidden",
+        "feat/bad.lock",
+        "feat/-bad",
+        "/feat/bad",
+        "feat/bad/",
+    ] {
+        assert!(
+            fixture
+                .manager()
+                .create_named(&fixture.repository, name)
+                .is_err(),
+            "accepted {name}"
+        );
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn named_worktrees_refuse_symlinked_repo_local_root() {
+    let fixture = RepositoryFixture::new();
+    std::os::unix::fs::symlink(&fixture.codex_home, fixture.repository.join(".worktrees"))
+        .expect("symlink worktree root");
+    assert!(
+        fixture
+            .manager()
+            .create_named(&fixture.repository, "feat/escape")
+            .is_err()
+    );
+    assert!(!fixture.codex_home.join("feat").exists());
+}
+
+#[test]
+fn named_worktrees_do_not_manage_a_different_branch_at_the_same_path() {
+    let fixture = RepositoryFixture::new();
+    let manager = fixture.manager();
+    let checkout = manager
+        .create_named(&fixture.repository, "feat/owned")
+        .expect("create named checkout");
+    run_git(&checkout.root, &["switch", "-c", "fix/different"]);
+    assert!(
+        manager
+            .create_named(&fixture.repository, "feat/owned")
+            .is_err()
+    );
+    assert!(
+        manager
+            .list(&fixture.repository)
+            .expect("list checkouts")
+            .is_empty()
+    );
+    assert!(manager.owner(&checkout.root).is_err());
 }
 
 #[test]
