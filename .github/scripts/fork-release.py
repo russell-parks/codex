@@ -48,9 +48,82 @@ def release_info():
     path = ROOT / ".codex/fork-release.json"
     version = tomllib.loads((ROOT / "codex-rs/Cargo.toml").read_text())["workspace"]["package"]["version"]
     info = read_json(path) if path.exists() else {"version": version}
-    if info["version"] != version:
+    runtime_version = os.environ.get("FORK_INTEGRATION_VERSION")
+    if runtime_version and "upstream_tag" not in info:
+        sha = output("git", "rev-parse", "HEAD")
+        if not re.fullmatch(r"0\.[0-9]+\.[0-9]+\+fork\." + sha, runtime_version):
+            raise RuntimeError("Integration version must identify the exact fork commit")
+        info = {"version": runtime_version}
+    if info["version"] != version and not (runtime_version and version == "0.0.0" and "upstream_tag" not in info):
         raise RuntimeError("Release provenance and Cargo workspace versions disagree")
     return info
+
+
+def integration_version(sha):
+    """Use the newest stable upstream tag actually contained in this source."""
+    remote = "https://github.com/openai/codex.git"
+    tags = {}
+    for line in output("git", "ls-remote", "--tags", remote, "refs/tags/rust-v0.*").splitlines():
+        commit, ref = line.split()
+        match = re.fullmatch(r"refs/tags/rust-v(0\.[0-9]+\.[0-9]+)(\^\{\})?", ref)
+        if match:
+            version = match[1]
+            # Annotated tags must resolve to their peeled commit.
+            if version not in tags or match[2]:
+                tags[version] = commit
+    for version in sorted(tags, key=lambda value: tuple(map(int, value.split("."))), reverse=True):
+        run("git", "fetch", "--no-tags", remote, "refs/tags/rust-v" + version)
+        commit = output("git", "rev-parse", "FETCH_HEAD^{}")
+        if commit != tags[version]:
+            raise RuntimeError("Upstream release tag changed during version resolution")
+        result = subprocess.run(["git", "merge-base", "--is-ancestor", commit, sha])
+        if result.returncode == 0:
+            return f"{version}+fork.{sha}"
+        if result.returncode != 1:
+            raise RuntimeError("Cannot verify the upstream release ancestry")
+    raise RuntimeError("No stable upstream release is an ancestor of this integration")
+
+
+def stamp_version():
+    """Stamp only workspace versions; preserve all locked external dependencies."""
+    version = release_info()["version"]
+    manifest = ROOT / "codex-rs/Cargo.toml"
+    text = manifest.read_text()
+    workspace = tomllib.loads(text)["workspace"]
+    previous = workspace["package"]["version"]
+    if previous == version:
+        return
+    if previous != "0.0.0":
+        raise RuntimeError("Only development workspace versions may be stamped")
+    names = set()
+    for member in workspace["members"]:
+        for folder in manifest.parent.glob(member):
+            package = tomllib.loads((folder / "Cargo.toml").read_text())["package"]
+            if package.get("version") == {"workspace": True}:
+                names.add(package["name"])
+    lock = manifest.with_name("Cargo.lock")
+    locked = lock.read_text()
+    sections = re.split(r"(?m)(?=^\[\[package\]\]$)", locked)
+    stamped = set()
+    for index, section in enumerate(sections):
+        if not section.startswith("[[package]]"):
+            continue
+        package = tomllib.loads(section)["package"][0]
+        if package["name"] in names and "source" not in package:
+            if package["version"] != previous:
+                raise RuntimeError("Unexpected locked workspace version")
+            sections[index] = section.replace(f'version = "{previous}"', f'version = "{version}"', 1)
+            stamped.add(package["name"])
+    if not {"codex-cli", "codex-app-server"}.issubset(stamped):
+        raise RuntimeError("Runtime workspace packages are missing from the lockfile")
+    updated = "".join(sections)
+    for name in stamped:
+        updated = updated.replace(f'"{name} {previous}"', f'"{name} {version}"')
+    text, count = re.subn(r'(\[workspace\.package\]\s*\nversion\s*=\s*)"[^"]+"', lambda match: match[1] + json.dumps(version), text, count=1)
+    if count != 1:
+        raise RuntimeError("Cannot stamp the workspace package version")
+    manifest.write_text(text)
+    lock.write_text(updated)
 
 
 def resolve():
@@ -66,6 +139,8 @@ def resolve():
         if output("git", "rev-parse", "FETCH_HEAD^{}") != info["upstream_commit"]:
             raise RuntimeError("Upstream tag no longer matches its recorded peeled SHA")
         run("git", "merge-base", "--is-ancestor", info["upstream_commit"], sha)
+    else:
+        info["version"] = integration_version(sha)
     with open(os.environ["GITHUB_OUTPUT"], "a") as target:
         target.write(f"sha={sha}\nversion={info['version']}\nrelease={str(is_release).lower()}\n")
 
@@ -270,7 +345,7 @@ def publish(run_id):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=("resolve", "package", "publish"))
+    parser.add_argument("command", choices=("resolve", "stamp-version", "package", "publish"))
     parser.add_argument("--target")
     parser.add_argument("--run-id", type=int)
     args = parser.parse_args()
@@ -278,6 +353,8 @@ def main():
         parser.error("Release build, package, and publication operations run on GitHub Actions only")
     if args.command == "resolve":
         resolve()
+    elif args.command == "stamp-version":
+        stamp_version()
     elif args.command == "package":
         package(args.target)
     else:
