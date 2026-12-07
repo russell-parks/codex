@@ -81,6 +81,7 @@ jobs:
           python3 -m unittest discover -s .github/scripts -p test_fork_release.py
           python3 -m unittest discover -s .github/scripts -p test_publish_integration.py
       - name: Stamp verified integration version
+        if: ${{ needs.source.outputs.release == 'false' && needs.source.outputs.version != '0.0.0' }}
         working-directory: .
         run: python3 .github/scripts/fork-release.py stamp-version
       - name: Install native test dependencies
@@ -167,6 +168,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Stamp verified integration version
+        if: ${{ needs.source.outputs.release == 'false' && needs.source.outputs.version != '0.0.0' }}
         working-directory: .
         run: python3 .github/scripts/fork-release.py stamp-version
       - name: Configure isolated build paths and source toolchain
