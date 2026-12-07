@@ -115,11 +115,11 @@ class IntegrationVersionTests(unittest.TestCase):
         patch.dict(os.environ, {"FORK_INTEGRATION_VERSION": self.version}).start()
         cargo = self.root / "codex-rs"
         cargo.mkdir()
-        (cargo / "Cargo.toml").write_text('[workspace]\nmembers = ["cli", "app-server"]\n[workspace.package]\nversion = "0.0.0"\n')
-        for folder, name in (("cli", "codex-cli"), ("app-server", "codex-app-server")):
+        (cargo / "Cargo.toml").write_text('[workspace]\nmembers = ["cli", "app-server"]\n[workspace.package]\nversion = "0.0.0"\n[workspace.dependencies]\ntest_support = { path = "support" }\n')
+        for folder, name in (("cli", "codex-cli"), ("app-server", "codex-app-server"), ("support", "test_support")):
             (cargo / folder).mkdir()
             (cargo / folder / "Cargo.toml").write_text(f'[package]\nname = "{name}"\nversion.workspace = true\n')
-        (cargo / "Cargo.lock").write_text('version = 4\n\n[[package]]\nname = "codex-cli"\nversion = "0.0.0"\ndependencies = ["codex-app-server 0.0.0"]\n\n[[package]]\nname = "codex-app-server"\nversion = "0.0.0"\n\n[[package]]\nname = "external"\nversion = "0.0.0"\nsource = "registry+https://github.com/rust-lang/crates.io-index"\nchecksum = "unchanged"\n')
+        (cargo / "Cargo.lock").write_text('version = 4\n\n[[package]]\nname = "codex-cli"\nversion = "0.0.0"\ndependencies = ["codex-app-server 0.0.0"]\n\n[[package]]\nname = "codex-app-server"\nversion = "0.0.0"\n\n[[package]]\nname = "test_support"\nversion = "0.0.0"\n\n[[package]]\nname = "external"\nversion = "0.0.0"\nsource = "registry+https://github.com/rust-lang/crates.io-index"\nchecksum = "unchanged"\n')
 
     def test_runtime_and_lock_stamp_keep_external_dependencies_unchanged(self):
         lock = self.root / "codex-rs/Cargo.lock"
@@ -128,7 +128,7 @@ class IntegrationVersionTests(unittest.TestCase):
         self.assertEqual(release.release_info()["version"], self.version)
         packages = tomllib.loads(lock.read_text())["package"]
         self.assertEqual(packages[-1], before)
-        self.assertEqual([p["version"] for p in packages[:2]], [self.version, self.version])
+        self.assertEqual([p["version"] for p in packages[:3]], [self.version] * 3)
         self.assertEqual(packages[0]["dependencies"], ["codex-app-server " + self.version])
         once = lock.read_bytes()
         release.stamp_version()
