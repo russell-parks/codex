@@ -119,7 +119,9 @@ def stamp_version():
     if previous != "0.0.0":
         raise RuntimeError("Only development workspace versions may be stamped")
     names = set()
-    for member in workspace["members"]:
+    members = set(workspace["members"])
+    members.update(dependency["path"] for dependency in workspace.get("dependencies", {}).values() if isinstance(dependency, dict) and "path" in dependency)
+    for member in members:
         for folder in manifest.parent.glob(member):
             package = tomllib.loads((folder / "Cargo.toml").read_text())["package"]
             if package.get("version") == {"workspace": True}:
