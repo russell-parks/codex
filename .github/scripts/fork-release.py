@@ -59,6 +59,32 @@ def release_info():
     return info
 
 
+def upstream_release_is_contained(commit, version, sha):
+    result = subprocess.run(["git", "merge-base", "--is-ancestor", commit, sha])
+    if result.returncode == 0:
+        return True
+    if result.returncode != 1:
+        raise RuntimeError("Cannot verify the upstream release ancestry")
+    # Upstream releases branch off main solely to bump the workspace version.
+    parents = output("git", "rev-list", "--parents", "-n", "1", commit).split()
+    if len(parents) != 2:
+        return False
+    parent = parents[1]
+    if output("git", "diff", "--name-only", parent, commit) != "codex-rs/Cargo.toml":
+        return False
+    before = output("git", "show", parent + ":codex-rs/Cargo.toml")
+    after = output("git", "show", commit + ":codex-rs/Cargo.toml")
+    if tomllib.loads(before)["workspace"]["package"]["version"] != "0.0.0" or tomllib.loads(after)["workspace"]["package"]["version"] != version:
+        return False
+    normalized, count = re.subn(r'(\[workspace\.package\]\s*\nversion\s*=\s*)"[^"]+"', lambda match: match[1] + '"0.0.0"', after, count=1)
+    if count != 1 or normalized != before:
+        return False
+    result = subprocess.run(["git", "merge-base", "--is-ancestor", parent, sha])
+    if result.returncode not in (0, 1):
+        raise RuntimeError("Cannot verify the upstream release parent ancestry")
+    return result.returncode == 0
+
+
 def integration_version(sha):
     """Use the newest stable upstream tag actually contained in this source."""
     remote = "https://github.com/openai/codex.git"
@@ -76,11 +102,8 @@ def integration_version(sha):
         commit = output("git", "rev-parse", "FETCH_HEAD^{}")
         if commit != tags[version]:
             raise RuntimeError("Upstream release tag changed during version resolution")
-        result = subprocess.run(["git", "merge-base", "--is-ancestor", commit, sha])
-        if result.returncode == 0:
+        if upstream_release_is_contained(commit, version, sha):
             return f"{version}+fork.{sha}"
-        if result.returncode != 1:
-            raise RuntimeError("Cannot verify the upstream release ancestry")
     raise RuntimeError("No stable upstream release is an ancestor of this integration")
 
 
