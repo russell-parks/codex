@@ -306,7 +306,7 @@ jobs:
           BUILD_RUN_ID: ${{ inputs.publish_run_id }}
           FORK_SOURCE_ROOT: ${{ github.workspace }}
           STABLE_SOURCE: ${{ needs.source.outputs.release }}
-          FORK_INTEGRATION_VERSION: ${{ needs.source.outputs.release == 'false' && needs.source.outputs.version || '' }}
+          FORK_INTEGRATION_VERSION: ${{ needs.source.outputs.release == 'false' && needs.source.outputs.version != '0.0.0' && needs.source.outputs.version || '' }}
         run: |
           if [[ "$STABLE_SOURCE" == true ]]; then
             python3 .fork-release-tools/.github/scripts/fork-release.py publish --run-id "$BUILD_RUN_ID"
