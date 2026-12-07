@@ -139,6 +139,10 @@ class IntegrationVersionTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "exact fork commit"):
                 release.stamp_version()
 
+    def test_legacy_snapshot_can_still_be_published_without_relabeling(self):
+        with patch.dict(os.environ, {"FORK_INTEGRATION_VERSION": ""}):
+            self.assertEqual(release.release_info(), {"version": "0.0.0"})
+
     def test_stable_release_version_is_not_overridden(self):
         (self.root / ".codex").mkdir()
         release.write_json(self.root / ".codex/fork-release.json", {"version": "0.174.0", "upstream_tag": "rust-v0.174.0"})
