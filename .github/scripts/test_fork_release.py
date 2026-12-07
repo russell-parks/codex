@@ -151,7 +151,7 @@ class IntegrationVersionTests(unittest.TestCase):
         older = "c" * 40
         refs = f'{remote}\trefs/tags/rust-v0.175.0\n{older}\trefs/tags/rust-v0.174.0\n{remote}\trefs/tags/rust-v0.176.0-alpha.1\n'
         with patch.object(release, "output", side_effect=[refs, remote, older]), patch.object(release, "run") as fetch:
-            with patch.object(release.subprocess, "run", side_effect=[SimpleNamespace(returncode=1), SimpleNamespace(returncode=0)]):
+            with patch.object(release, "upstream_release_is_contained", side_effect=[False, True]):
                 self.assertEqual(release.integration_version(self.sha), self.version)
         self.assertEqual(fetch.call_count, 2)
 
@@ -159,6 +159,26 @@ class IntegrationVersionTests(unittest.TestCase):
         with patch.object(release, "output", return_value=""):
             with self.assertRaisesRegex(RuntimeError, "No stable upstream"):
                 release.integration_version(self.sha)
+
+    def test_upstream_version_only_release_accepts_contained_parent(self):
+        parent = "c" * 40
+        before = '[workspace.package]\nversion = "0.0.0"\n'
+        after = before.replace('"0.0.0"', '"0.174.0"')
+        with patch.object(release, "output", side_effect=[self.sha + " " + parent, "codex-rs/Cargo.toml", before, after]):
+            with patch.object(release.subprocess, "run", side_effect=[SimpleNamespace(returncode=1), SimpleNamespace(returncode=0)]):
+                self.assertTrue(release.upstream_release_is_contained(self.sha, "0.174.0", "b" * 40))
+
+    def test_upstream_release_with_code_changes_is_not_a_version_only_commit(self):
+        with patch.object(release, "output", side_effect=[self.sha + " " + "c" * 40, "codex-rs/Cargo.toml\ncodex-rs/cli/src/main.rs"]):
+            with patch.object(release.subprocess, "run", return_value=SimpleNamespace(returncode=1)):
+                self.assertFalse(release.upstream_release_is_contained(self.sha, "0.174.0", "b" * 40))
+
+    def test_other_manifest_changes_cannot_disguise_a_version_only_commit(self):
+        before = '[workspace.package]\nversion = "0.0.0"\n'
+        after = before.replace('"0.0.0"', '"0.174.0"') + 'edition = "2024"\n'
+        with patch.object(release, "output", side_effect=[self.sha + " " + "c" * 40, "codex-rs/Cargo.toml", before, after]):
+            with patch.object(release.subprocess, "run", return_value=SimpleNamespace(returncode=1)):
+                self.assertFalse(release.upstream_release_is_contained(self.sha, "0.174.0", "b" * 40))
 
 
 if __name__ == "__main__":
