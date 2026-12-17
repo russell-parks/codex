@@ -1,0 +1,43 @@
+{
+  "version": "0.175.0",
+  "upstream_tag": "rust-v0.175.0",
+  "upstream_commit": "e238de1bcd1053af0d24da373a37391f5dd4df63",
+  "features": [
+    {
+      "id": "bootstrap",
+      "branch": "fork-maintenance/bootstrap",
+      "source_commit": "8f13ba9611f03e58af6cc17f0ad8621a9c02a33a"
+    },
+    {
+      "id": "integration-artifact",
+      "branch": "ci/integration-artifact",
+      "source_commit": "2c8cf13932f865af68312238209830245acaf84d"
+    },
+    {
+      "id": "codex-cli-worktree-mode",
+      "branch": "feat/codex-cli-worktree-mode",
+      "source_commit": "939238c6d2a4ddee5249fa2977d97efb94caa928"
+    },
+    {
+      "id": "repo-local-worktree-layout",
+      "branch": "feat/repo-local-worktree-layout",
+      "source_commit": "d36c2686b5c1a45aa49fa6735fd913c439c8dfa4"
+    },
+    {
+      "id": "auth-reload-and-tui-recovery",
+      "branch": "feat/auth-reload-and-tui-recovery",
+      "source_commit": "e22a8926294b9dea44a6eeaa5694c9f17c9b59fd"
+    },
+    {
+      "id": "disable-persistent-sqlite-log-db",
+      "branch": "fix/disable-persistent-sqlite-log-db",
+      "source_commit": "9cf86a286c9b36f82217593e4403d3646beec873"
+    },
+    {
+      "id": "local-telemetry",
+      "branch": "feat/local-telemetry",
+      "source_commit": "f1d74f5a08776cd4e94b0a5e964a621406f526fa"
+    }
+  ],
+  "build_location": "GitHub Actions only"
+}
