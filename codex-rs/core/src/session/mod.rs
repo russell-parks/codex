@@ -1507,6 +1507,11 @@ impl Session {
         }
     }
 
+    pub(crate) async fn cwd(&self) -> AbsolutePathBuf {
+        let state = self.state.lock().await;
+        state.session_configuration.cwd().clone()
+    }
+
     fn managed_network_proxy_active_for_permission_profile(
         permission_profile: &PermissionProfile,
     ) -> bool {
@@ -3658,6 +3663,7 @@ impl Session {
                             kind,
                             turn_id: turn_context.sub_id.clone(),
                             command,
+                            approval_kind: "exec",
                         },
                         proposing_command.then(pause_timeouts),
                     );
@@ -3683,6 +3689,12 @@ impl Session {
         let _user_wait = self.start_user_wait_timing(turn_context, user_wait_owner.as_deref());
         self.send_event(turn_context, EventMsg::ExecApprovalRequest(request))
             .await;
+        crate::local_telemetry::record_approval_requested(
+            &self.services.thread_extension_data,
+            &turn_context.sub_id,
+            &effective_approval_id,
+            "exec",
+        );
         let Ok((decision, command)) = (&mut prompt.reply).await else {
             return ReviewDecision::Abort;
         };
@@ -3721,6 +3733,7 @@ impl Session {
                             kind: ExecApprovalKind::Command,
                             turn_id: turn_context.sub_id.clone(),
                             command: Default::default(),
+                            approval_kind: "apply_patch",
                         },
                         /*timeout_pause*/ None,
                     )
@@ -3742,6 +3755,12 @@ impl Session {
         });
         let _user_wait = self.start_user_wait_timing(turn_context, user_wait_owner.as_deref());
         self.send_event(turn_context, event).await;
+        crate::local_telemetry::record_approval_requested(
+            &self.services.thread_extension_data,
+            &turn_context.sub_id,
+            &approval_id,
+            "apply_patch",
+        );
         rx_approve
             .await
             .map(|(decision, _)| decision)
@@ -3904,6 +3923,12 @@ impl Session {
         });
         let _user_wait = self.start_user_wait_timing(turn_context, user_wait_owner.as_deref());
         self.send_event(turn_context.as_ref(), event).await;
+        crate::local_telemetry::record_approval_requested(
+            &self.services.thread_extension_data,
+            &turn_context.sub_id,
+            &call_id,
+            "request_permissions",
+        );
         tokio::select! {
             biased;
             _ = cancellation_token.cancelled() => {
@@ -4072,6 +4097,18 @@ impl Session {
                     &entry.environment.selection.environment_id,
                     &entry.turn_context,
                 );
+                crate::local_telemetry::record_approval_resolved(
+                    &self.services.thread_extension_data,
+                    &entry.turn_context.sub_id,
+                    call_id,
+                    "request_permissions",
+                    !response.permissions.is_empty(),
+                    if response.permissions.is_empty() {
+                        "denied"
+                    } else {
+                        "approved"
+                    },
+                );
                 entry.tx_response.send(response).ok();
             }
             None => {
@@ -4209,6 +4246,18 @@ impl Session {
             .await
         {
             let decision = pending.validate(decision);
+            let approved = !matches!(
+                decision,
+                ReviewDecision::Denied { .. } | ReviewDecision::TimedOut | ReviewDecision::Abort
+            );
+            crate::local_telemetry::record_approval_resolved(
+                &self.services.thread_extension_data,
+                &pending.turn_id,
+                approval_id,
+                pending.approval_kind,
+                approved,
+                decision.to_opaque_string(),
+            );
             pending.resolve_command(&decision).await;
             pending.reply(decision);
         } else {
@@ -6397,6 +6446,13 @@ impl Session {
             let state = self.state.lock().await;
             state.token_info_and_rate_limits()
         };
+        if let Some(rate_limits) = rate_limits.as_ref() {
+            crate::local_telemetry::record_rate_limits(
+                &self.services.session_extension_data,
+                &turn_context.sub_id,
+                rate_limits,
+            );
+        }
         let event = EventMsg::TokenCount(TokenCountEvent { info, rate_limits });
         self.send_event(turn_context, event).await;
     }
@@ -6511,6 +6567,11 @@ impl Session {
         // Existing clients use this accepted input item to identify delegated turns.
         // The realtime receipt adds provenance without changing that live contract.
         user_message_item.client_id = client_id;
+        crate::local_telemetry::record_user_prompt(
+            &self.services.session_extension_data,
+            &turn_context.sub_id,
+            &user_message_item.message(),
+        );
         let turn_item = TurnItem::UserMessage(user_message_item);
         self.emit_turn_item_started(turn_context, &turn_item).await;
         self.emit_turn_item_completed_with_metadata(
