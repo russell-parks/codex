@@ -75,7 +75,8 @@ pub struct SharedCliOptions {
     #[arg(long = "worktree", default_value_t = false)]
     pub worktree: bool,
 
-    /// Run the session in a reusable, branch-backed Git worktree.
+    /// Run in a reusable branch-backed worktree under <repo>/.worktrees/<name>.
+    /// Conventional branch names such as feat/example are supported.
     #[arg(long = "worktree-name", value_name = "NAME")]
     pub worktree_name: Option<String>,
 
