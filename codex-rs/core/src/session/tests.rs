@@ -7395,7 +7395,6 @@ async fn make_session_with_config_and_extensions_and_rx(
         step_settings: Arc::new(StepSettings {
             request_country: RequestCountry::default(),
             collaboration_mode,
-            effort_before_override: None,
             reasoning_summary: config.model_reasoning_summary,
             service_tier: None,
             spawn_service_tier_override: None,
