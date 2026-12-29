@@ -11,7 +11,7 @@
     {
       "id": "integration-artifact",
       "branch": "ci/integration-artifact",
-      "source_commit": "2c8cf13932f865af68312238209830245acaf84d"
+      "source_commit": "3e4be50684102d7d5d904c637df2c5896871bd8a"
     },
     {
       "id": "codex-cli-worktree-mode",
