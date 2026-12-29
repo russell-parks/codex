@@ -347,6 +347,7 @@ async fn run_turn(
             ephemeral: thread.ephemeral,
             history_mode: thread.history_mode,
         },
+        None,
         processor,
         bound_output,
         interrupt_rx,

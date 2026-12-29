@@ -637,7 +637,17 @@ async fn process_sse_with_treatment(
     safety_buffering_treatment: SafetyBufferingTreatment,
     chunked: bool,
 ) {
-    let mut stream = (&mut body).eventsource();
+    let chunk_telemetry = telemetry.clone();
+    let mut stream = (&mut body)
+        .map(move |result| {
+            if let Ok(bytes) = &result
+                && let Some(telemetry) = chunk_telemetry.as_ref()
+            {
+                telemetry.on_sse_bytes(u64::try_from(bytes.len()).unwrap_or(u64::MAX));
+            }
+            result
+        })
+        .eventsource();
     let mut last_server_model: Option<String> = None;
 
     loop {
