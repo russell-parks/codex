@@ -4,13 +4,12 @@ on:
   push:
     branches:
       - integration/latest
-      - release/fork-*
   workflow_dispatch:
     inputs:
       ref:
-        description: Branch, tag, or SHA to build or publish
+        description: Source to publish or verify (builds use the selected branch)
         required: false
-        default: integration/latest
+        default: ""
       publish_run_id:
         description: Successful build run to publish (empty means build only)
         required: false
@@ -35,13 +34,18 @@ permissions:
   contents: read
 
 concurrency:
-  group: fork-${{ github.event_name == 'workflow_dispatch' && inputs.ref || github.ref }}-${{ inputs.publish_run_id || 'build' }}
-  cancel-in-progress: false
+  # Never cancel a release or publication when a new integration commit lands.
+  group: fork-${{ inputs.publish_run_id && 'publish' || github.ref == 'refs/heads/integration/latest' && 'integration' || 'stable' }}
+  cancel-in-progress: ${{ !inputs.publish_run_id && github.ref == 'refs/heads/integration/latest' && github.event_name == 'push' }}
 
 jobs:
   source:
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: read
     outputs:
+      reuse: ${{ steps.previous.outputs.reuse }}
       sha: ${{ steps.source.outputs.sha }}
       version: ${{ steps.source.outputs.version }}
       release: ${{ steps.source.outputs.release }}
@@ -54,9 +58,18 @@ jobs:
       - name: Verify exact upstream base and release version
         id: source
         run: python3 .github/scripts/fork-release.py resolve
+      - name: Check for an existing verified build of this commit
+        if: ${{ !inputs.publish_run_id && !inputs.verify_only }}
+        id: previous
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_SHA: ${{ steps.source.outputs.sha }}
+          SOURCE_VERSION: ${{ steps.source.outputs.version }}
+          STABLE_SOURCE: ${{ steps.source.outputs.release }}
+        run: python3 .github/scripts/check-fork-build.py
 
   verify:
-    if: ${{ inputs.publish_run_id == '' }}
+    if: ${{ !inputs.publish_run_id && !needs.source.outputs.reuse }}
     needs: source
     runs-on: ubuntu-24.04
     timeout-minutes: 180
@@ -79,7 +92,17 @@ jobs:
         working-directory: .
         run: |
           python3 -m unittest discover -s .github/scripts -p test_fork_release.py
+          python3 -m unittest discover -s .github/scripts -p test_check_fork_build.py
           python3 -m unittest discover -s .github/scripts -p test_publish_integration.py
+      - name: Cache locked Cargo dependency downloads
+        uses: actions/cache@668228422ae6a00e4ad889ee87cd7109ec5666a7 # v5.0.4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+          key: fork-cargo-v1-${{ runner.os }}-${{ hashFiles('codex-rs/Cargo.lock') }}
+          restore-keys: fork-cargo-v1-${{ runner.os }}-
       - name: Stamp verified integration version
         if: ${{ needs.source.outputs.release == 'false' && needs.source.outputs.version != '0.0.0' }}
         working-directory: .
@@ -98,6 +121,25 @@ jobs:
       - uses: ./.github/actions/setup-rusty-v8
         with:
           target: x86_64-unknown-linux-gnu
+      # Bound the compiler cache to source checks. Build release binaries from scratch.
+      - name: Install verification compiler cache
+        uses: taiki-e/install-action@44c6d64aa62cd779e873306675c7a58e86d6d532 # v2.62.49
+        with:
+          tool: sccache
+          version: 0.7.5
+      - name: Cache verification compilation
+        uses: actions/cache@668228422ae6a00e4ad889ee87cd7109ec5666a7 # v5.0.4
+        with:
+          path: ${{ runner.temp }}/fork-sccache
+          key: fork-check-v1-${{ steps.rust.outputs.channel }}-${{ hashFiles('codex-rs/Cargo.lock') }}
+          restore-keys: fork-check-v1-${{ steps.rust.outputs.channel }}-
+      - name: Enable verification compiler cache
+        run: |
+          {
+            echo "RUSTC_WRAPPER=$(command -v sccache)"
+            echo "SCCACHE_DIR=$RUNNER_TEMP/fork-sccache"
+            echo "SCCACHE_CACHE_SIZE=1G"
+          } >> "$GITHUB_ENV"
       - name: Check formatting
         run: cargo fmt --all --check
       - name: Check CLI and runtime helper compilation
@@ -116,6 +158,9 @@ jobs:
         run: cargo test --locked -p codex-cli --bin codex worktree_flag_
       - name: Test local telemetry configuration and bootstrap
         run: cargo test --locked -p codex-core --lib local_telemetry
+      - name: Show compiler cache statistics
+        if: always()
+        run: if command -v sccache >/dev/null; then sccache --show-stats; fi
       - name: Preserve verification logs
         if: always()
         uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
@@ -128,6 +173,10 @@ jobs:
     if: ${{ inputs.publish_run_id == '' && inputs.verify_only != true }}
     needs: [source, verify]
     name: Build and smoke-test ${{ matrix.target }}
+    # Share two slots between stable and integration without dropping queued targets.
+    concurrency:
+      group: fork-native-${{ startsWith(matrix.target, 'aarch64-') && 'arm64' || 'x64' }}
+      queue: max
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 350
     defaults:
@@ -145,6 +194,7 @@ jobs:
       BASE_BINARIES: codex codex-app-server codex-code-mode-host codex-exec-server codex-responses-api-proxy
     strategy:
       fail-fast: false
+      max-parallel: 2
       matrix:
         include:
           - runner: ${{ inputs.macos_arm_runner == 'macos-15' && 'macos-15' || 'macos-26' }}
@@ -167,6 +217,15 @@ jobs:
       - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6.2.0
         with:
           python-version: "3.12"
+      - name: Cache locked Cargo dependency downloads
+        uses: actions/cache@668228422ae6a00e4ad889ee87cd7109ec5666a7 # v5.0.4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+          key: fork-cargo-v1-${{ runner.os }}-${{ hashFiles('codex-rs/Cargo.lock') }}
+          restore-keys: fork-cargo-v1-${{ runner.os }}-
       - name: Stamp verified integration version
         if: ${{ needs.source.outputs.release == 'false' && needs.source.outputs.version != '0.0.0' }}
         working-directory: .
