@@ -1118,13 +1118,12 @@ pub(super) async fn run_main_inner(
 
     let otel_tracing_layer = otel.as_ref().and_then(|o| o.tracing_layer());
 
-    let (embedded_storage, embedded_layer) = EmbeddedStorage::with_log_layer();
+    let embedded_storage = EmbeddedStorage::default();
     let _ = tracing_subscriber::registry()
         .with(tui_file_layer)
         .with(feedback_layer)
         .with(session_logs)
         .with(feedback_metadata_layer)
-        .with(embedded_layer)
         .with(otel_logger_layer)
         .with(otel_tracing_layer)
         .with(tracing_subscriber::filter::filter_fn(safe_to_log))

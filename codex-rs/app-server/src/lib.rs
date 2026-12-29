@@ -772,15 +772,12 @@ pub async fn run_main_with_transport_options(
             .boxed(),
     };
 
-    let log_write_warning = log_write_warning::LogWriteWarningReporter::new(
-        feedback.clone(),
-        &outgoing_message_sender,
-        &config,
-    );
     let feedback_layer = feedback.logger_layer();
     let feedback_metadata_layer = feedback.metadata_layer();
-    let log_db = log_db::start(state_db.clone(), log_write_warning.clone());
-    let log_db_layer = log_db.clone().with_filter(log_db::default_filter());
+    let log_db: Option<log_db::LogDbLayer> = None;
+    let log_db_layer = log_db
+        .clone()
+        .map(|layer| layer.with_filter(log_db::default_filter()));
     let (otel_layers, otel_logger_reload_handle) = otel_reloader::layers(otel.as_ref());
     let _ = tracing_subscriber::registry()
         .with(stderr_fmt)
@@ -1058,7 +1055,7 @@ pub async fn run_main_with_transport_options(
             config_manager,
             environment_manager,
             feedback: feedback.clone(),
-            log_db: Some(log_db),
+            log_db,
             state_db: Some(state_db),
             config_warnings,
             startup_warnings_tx,
