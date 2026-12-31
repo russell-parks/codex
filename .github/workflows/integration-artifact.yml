@@ -93,6 +93,7 @@ jobs:
         run: |
           python3 -m unittest discover -s .github/scripts -p test_fork_release.py
           python3 -m unittest discover -s .github/scripts -p test_check_fork_build.py
+          python3 -m unittest discover -s .github/scripts -p test_retry_fork_macos.py
           python3 -m unittest discover -s .github/scripts -p test_publish_integration.py
       - name: Cache locked Cargo dependency downloads
         uses: actions/cache@668228422ae6a00e4ad889ee87cd7109ec5666a7 # v5.0.4
